@@ -214,9 +214,15 @@ enum class CameraLens(val raw: Int) {
   }
 }
 
+/**
+ * Como o aparelho está, olhando a tela. [landscape] é girado no sentido
+ * anti-horário (DeviceOrientation.landscapeLeft do Flutter); [landscapeRight],
+ * no horário. Valor novo entra no fim: o índice vai pela ponte.
+ */
 enum class CaptureOrientation(val raw: Int) {
   PORTRAIT(0),
-  LANDSCAPE(1);
+  LANDSCAPE(1),
+  LANDSCAPE_RIGHT(2);
 
   companion object {
     private val pigeonValues = values()
@@ -544,6 +550,65 @@ data class ExportRequest (
   }
 }
 
+/**
+ * Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
+ * com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
+ * por cima do vídeo inteiro.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class ReplayRequest (
+  val inputPaths: List<String>,
+  val outputPath: String,
+  val width: Long,
+  val height: Long,
+  val overlayPngPath: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ReplayRequest {
+      val inputPaths = pigeonVar_list[0] as List<String>
+      val outputPath = pigeonVar_list[1] as String
+      val width = pigeonVar_list[2] as Long
+      val height = pigeonVar_list[3] as Long
+      val overlayPngPath = pigeonVar_list[4] as String?
+      return ReplayRequest(inputPaths, outputPath, width, height, overlayPngPath)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      inputPaths,
+      outputPath,
+      width,
+      height,
+      overlayPngPath,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ReplayRequest
+    return MessagesPigeonUtils.deepEquals(this.inputPaths, other.inputPaths) && MessagesPigeonUtils.deepEquals(this.outputPath, other.outputPath) && MessagesPigeonUtils.deepEquals(this.width, other.width) && MessagesPigeonUtils.deepEquals(this.height, other.height) && MessagesPigeonUtils.deepEquals(this.overlayPngPath, other.overlayPngPath)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.inputPaths)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.outputPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.width)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.height)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.overlayPngPath)
+    return result
+  }
+  override fun toString(): String {
+    return "ReplayRequest(inputPaths=$inputPaths, outputPath=$outputPath, width=$width, height=$height, overlayPngPath=$overlayPngPath)"
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ExportedClip (
   val path: String,
@@ -624,6 +689,11 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          ReplayRequest.fromList(it)
+        }
+      }
+      137.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           ExportedClip.fromList(it)
         }
       }
@@ -660,8 +730,12 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ExportedClip -> {
+      is ReplayRequest -> {
         stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is ExportedClip -> {
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -680,6 +754,8 @@ interface HighlightCameraHostApi {
   fun bufferedMs(): Long
   suspend fun capture(request: CaptureRequest): CapturedClip
   suspend fun export(request: ExportRequest): ExportedClip
+  /** Junta vários ângulos do mesmo lance num vídeo só, um depois do outro. */
+  suspend fun exportReplay(request: ReplayRequest): ExportedClip
   /** Salva o vídeo na galeria, no álbum [album] quando a plataforma permite. */
   suspend fun saveToGallery(path: String, album: String)
   /**
@@ -688,6 +764,11 @@ interface HighlightCameraHostApi {
    * teclas de volume direto, então aqui não faz nada.
    */
   fun setHardwareTriggerEnabled(enabled: Boolean)
+  /**
+   * Para que lado a tela está agora. O Flutter só diz se ela está deitada,
+   * não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
+   */
+  fun currentOrientation(): CaptureOrientation
 
   companion object {
     /** The codec used by HighlightCameraHostApi. */
@@ -807,6 +888,25 @@ interface HighlightCameraHostApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportReplay$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as ReplayRequest
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.exportReplay(requestArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.saveToGallery$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
@@ -836,6 +936,21 @@ interface HighlightCameraHostApi {
             val wrapped: List<Any?> = try {
               api.setHardwareTriggerEnabled(enabledArg)
               listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.currentOrientation$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.currentOrientation())
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)
             }

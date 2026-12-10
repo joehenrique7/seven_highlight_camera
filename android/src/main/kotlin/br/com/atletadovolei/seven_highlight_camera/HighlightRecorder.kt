@@ -380,8 +380,13 @@ internal class HighlightRecorder(
      */
     private fun computeRotation(chars: CameraCharacteristics, config: CameraConfig): Int {
         val sensor = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        // Paisagem = aparelho girado 90° no sentido anti-horário (landscapeLeft).
-        val device = if (config.orientation == CaptureOrientation.LANDSCAPE) 90 else 0
+        // Paisagem = aparelho girado 90° no sentido anti-horário (landscapeLeft);
+        // paisagem à direita, 90° no horário.
+        val device = when (config.orientation) {
+            CaptureOrientation.LANDSCAPE -> 90
+            CaptureOrientation.LANDSCAPE_RIGHT -> 270
+            else -> 0
+        }
         val front = config.lens == CameraLens.FRONT
         return if (front) (sensor + device) % 360 else (sensor - device + 360) % 360
     }

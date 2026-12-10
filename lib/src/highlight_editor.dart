@@ -40,6 +40,30 @@ class HighlightEditor {
     }
   }
 
+  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro,
+  /// cada um encaixado (sem cortar) no quadro [width]x[height].
+  static Future<ExportedClip> exportReplay({
+    required List<String> inputPaths,
+    required String outputPath,
+    required int width,
+    required int height,
+    String? overlayPngPath,
+  }) async {
+    try {
+      return await _host.exportReplay(
+        ReplayRequest(
+          inputPaths: inputPaths,
+          outputPath: outputPath,
+          width: width,
+          height: height,
+          overlayPngPath: overlayPngPath,
+        ),
+      );
+    } on PlatformException catch (e) {
+      throw HighlightCameraException(e.code, e.message ?? 'Não foi possível gerar o replay.');
+    }
+  }
+
   /// Salva na galeria (álbum [album] no Android; "Recentes" no iOS).
   static Future<void> saveToGallery(String path, {String album = 'Atleta do Vôlei'}) async {
     try {

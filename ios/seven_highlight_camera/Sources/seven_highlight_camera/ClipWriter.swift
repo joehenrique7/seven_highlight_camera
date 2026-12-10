@@ -35,39 +35,75 @@ enum ClipWriter {
       }
     }
 
+    // Áudio de antes do primeiro quadro fica de fora (o corte começa no quadro-chave).
+    audioSamples = audioSamples.filter { CMSampleBufferGetPresentationTimeStamp($0) >= first.pts }
+
+    let clock = Date()
+    NSLog("[highlight] gravando arquivo: %ld quadros, %ld blocos de áudio", frames.count, audioSamples.count)
+
     guard writer.startWriting() else {
       throw PigeonError(code: "write_failed", message: writer.error?.localizedDescription, details: nil)
     }
     writer.startSession(atSourceTime: first.pts)
 
-    // Intercalado por tempo, esperando cada entrada aceitar mais dados.
-    var v = 0
-    var a = 0
-    while v < frames.count || (audioInput != nil && a < audioSamples.count) {
-      let nextAudioFirst =
-        audioInput != nil && a < audioSamples.count
-        && (v >= frames.count || CMSampleBufferGetPresentationTimeStamp(audioSamples[a]) <= frames[v].pts)
-      if nextAudioFirst, let input = audioInput {
-        while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
-        let pts = CMSampleBufferGetPresentationTimeStamp(audioSamples[a])
-        if pts >= first.pts { input.append(audioSamples[a]) }
-        a += 1
-      } else {
-        while !videoInput.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
-        videoInput.append(frames[v].sample)
-        v += 1
+    // Cada entrada é alimentada quando o próprio writer pede (padrão da Apple):
+    // ele decide a intercalação entre áudio e vídeo, então uma não trava a outra.
+    var feeds: [(AVAssetWriterInput, [CMSampleBuffer])] = [(videoInput, frames.map(\.sample))]
+    if let audioInput { feeds.append((audioInput, audioSamples)) }
+    let queue = DispatchQueue(label: "highlight.writer")
+
+    let fed = await completes(within: 8) { done in
+      let group = DispatchGroup()
+      for (input, samples) in feeds {
+        group.enter()
+        let finish = Once()
+        var index = 0
+        input.requestMediaDataWhenReady(on: queue) {
+          while input.isReadyForMoreMediaData {
+            guard index < samples.count, writer.status == .writing, input.append(samples[index]) else {
+              finish.run {
+                input.markAsFinished()
+                group.leave()
+              }
+              return
+            }
+            index += 1
+          }
+        }
       }
-      if writer.status == .failed {
-        throw PigeonError(code: "write_failed", message: writer.error?.localizedDescription, details: nil)
-      }
+      group.notify(queue: queue, execute: done)
+    }
+    NSLog("[highlight] amostras entregues em %.2fs (ok: %ld, status: %ld)", Date().timeIntervalSince(clock), fed ? 1 : 0, writer.status.rawValue)
+
+    if writer.status == .failed {
+      throw PigeonError(code: "write_failed", message: writer.error?.localizedDescription, details: nil)
+    }
+    guard fed else {
+      writer.cancelWriting()
+      throw PigeonError(code: "write_timeout", message: "Não foi possível gravar o highlight (entrega).", details: nil)
     }
 
-    videoInput.markAsFinished()
-    audioInput?.markAsFinished()
     writer.endSession(atSourceTime: last.pts)
-    await writer.finishWriting()
+    let finished = await completes(within: 8) { done in writer.finishWriting(completionHandler: done) }
+    NSLog("[highlight] arquivo fechado em %.2fs (ok: %ld, status: %ld)", Date().timeIntervalSince(clock), finished ? 1 : 0, writer.status.rawValue)
+
+    guard finished else {
+      writer.cancelWriting()
+      throw PigeonError(code: "write_timeout", message: "Não foi possível gravar o highlight (fechamento).", details: nil)
+    }
     if writer.status != .completed {
       throw PigeonError(code: "write_failed", message: writer.error?.localizedDescription, details: nil)
+    }
+  }
+
+  /// Roda [start] e espera ele chamar `done`; devolve false se passar do prazo.
+  private static func completes(within seconds: Double, _ start: (@escaping () -> Void) -> Void) async -> Bool {
+    await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+      let once = Once()
+      start { once.run { cont.resume(returning: true) } }
+      DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+        once.run { cont.resume(returning: false) }
+      }
     }
   }
 
@@ -106,5 +142,20 @@ enum ClipWriter {
         sampleBufferOut: &sample) == noErr
     else { return nil }
     return sample
+  }
+}
+
+/// Executa o bloco uma vez só, venha de qual fila vier.
+private final class Once: @unchecked Sendable {
+  private let lock = NSLock()
+  private var done = false
+
+  func run(_ body: () -> Void) {
+    let first = lock.locked { () -> Bool in
+      if done { return false }
+      done = true
+      return true
+    }
+    if first { body() }
   }
 }

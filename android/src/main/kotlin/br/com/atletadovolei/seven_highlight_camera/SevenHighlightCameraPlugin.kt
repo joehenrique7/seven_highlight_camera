@@ -78,9 +78,28 @@ class SevenHighlightCameraPlugin : FlutterPlugin, ActivityAware, HighlightCamera
     override suspend fun export(request: ExportRequest): ExportedClip =
         (exporter ?: throw FlutterError("detached", "Plugin desconectado.")).export(request)
 
+    override suspend fun exportReplay(request: ReplayRequest): ExportedClip =
+        (exporter ?: throw FlutterError("detached", "Plugin desconectado.")).exportReplay(request)
+
     override suspend fun saveToGallery(path: String, album: String) =
         GallerySaver.save(context ?: throw FlutterError("detached", "Plugin desconectado."), path, album)
 
     // No Android o Dart escuta as teclas de volume pelo HardwareKeyboard.
     override fun setHardwareTriggerEnabled(enabled: Boolean) = Unit
+
+    /** ROTATION_90 = aparelho girado no sentido anti-horário; ROTATION_270, no horário. */
+    override fun currentOrientation(): CaptureOrientation {
+        val activity = activity ?: return CaptureOrientation.PORTRAIT
+        val rotation = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            activity.display?.rotation
+        } else {
+            @Suppress("DEPRECATION")
+            activity.windowManager.defaultDisplay.rotation
+        }
+        return when (rotation) {
+            android.view.Surface.ROTATION_90 -> CaptureOrientation.LANDSCAPE
+            android.view.Surface.ROTATION_270 -> CaptureOrientation.LANDSCAPE_RIGHT
+            else -> CaptureOrientation.PORTRAIT
+        }
+    }
 }

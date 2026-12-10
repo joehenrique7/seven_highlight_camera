@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -91,18 +93,29 @@ class HighlightCameraController extends ChangeNotifier implements HighlightCamer
   Future<CapturedClip> capture({required String outputPath, Duration? duration, DateTime? end}) async {
     final length = duration ?? Duration(seconds: _bufferSeconds);
     final until = end ?? DateTime.now();
+    // O nativo espera os quadros até [end] e depois grava o arquivo; se algo
+    // travar lá, a tela não pode ficar girando para sempre.
+    final wait = until.difference(DateTime.now());
+    final limit = (wait.isNegative ? Duration.zero : wait) + const Duration(seconds: 20);
     try {
-      return await _host.capture(
-        CaptureRequest(
-          durationMs: length.inMilliseconds,
-          endEpochMs: until.millisecondsSinceEpoch,
-          outputPath: outputPath,
-        ),
-      );
+      return await _host
+          .capture(
+            CaptureRequest(
+              durationMs: length.inMilliseconds,
+              endEpochMs: until.millisecondsSinceEpoch,
+              outputPath: outputPath,
+            ),
+          )
+          .timeout(limit);
+    } on TimeoutException {
+      throw const HighlightCameraException('timeout', 'O highlight demorou demais para ser gerado. Tente de novo.');
     } on PlatformException catch (e) {
       throw HighlightCameraException(e.code, e.message ?? 'Não foi possível gerar o highlight.');
     }
   }
+
+  /// Para que lado a tela está agora (retrato, deitada à esquerda ou à direita).
+  Future<CaptureOrientation> currentOrientation() => _host.currentOrientation();
 
   /// Liga os botões físicos como gatilho. No Android as teclas de volume chegam
   /// ao Flutter e são consumidas aqui (o volume não muda); no iOS quem escuta é o

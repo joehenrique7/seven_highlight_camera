@@ -62,7 +62,75 @@ enum ClipExporter {
       videoComposition.animationTool = overlayTool(image: image, renderSize: renderSize)
     }
 
-    let output = URL(fileURLWithPath: request.outputPath)
+    try await write(composition: composition, videoComposition: videoComposition, to: request.outputPath)
+    return ExportedClip(path: request.outputPath, durationMs: Int64(composition.duration.seconds * 1000))
+  }
+
+  /// Replay multiângulo: os clipes um depois do outro, cada um encaixado no
+  /// quadro final sem cortar (faixa preta onde sobrar) — vertical e deitado
+  /// podem se misturar.
+  static func exportReplay(_ request: ReplayRequest) async throws -> ExportedClip {
+    let renderSize = CGSize(width: CGFloat(request.width), height: CGFloat(request.height))
+    let composition = AVMutableComposition()
+    guard
+      let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+    else { throw PigeonError(code: "export_failed", message: "Falha ao montar o vídeo.", details: nil) }
+    let audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+
+    let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
+    var cursor = CMTime.zero
+    var fps: Float = 30
+    for path in request.inputPaths {
+      let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+      guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else { continue }
+      let duration = try await asset.load(.duration)
+      let range = CMTimeRange(start: .zero, duration: duration)
+      try video.insertTimeRange(range, of: sourceVideo, at: cursor)
+      if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
+        try? audio?.insertTimeRange(range, of: sourceAudio, at: cursor)
+      }
+      fps = max(fps, try await sourceVideo.load(.nominalFrameRate))
+
+      // Rotação do arquivo + escala para caber + centralizado.
+      let transform = try await sourceVideo.load(.preferredTransform)
+      let natural = try await sourceVideo.load(.naturalSize)
+      let oriented = CGRect(origin: .zero, size: natural).applying(transform)
+      let size = CGSize(width: abs(oriented.width), height: abs(oriented.height))
+      let scale = min(renderSize.width / size.width, renderSize.height / size.height)
+      let fitted = transform
+        .concatenating(CGAffineTransform(translationX: -oriented.minX, y: -oriented.minY))
+        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+        .concatenating(
+          CGAffineTransform(
+            translationX: (renderSize.width - size.width * scale) / 2,
+            y: (renderSize.height - size.height * scale) / 2))
+      layerInstruction.setTransform(fitted, at: cursor)
+      cursor = CMTimeAdd(cursor, duration)
+    }
+    guard cursor > .zero else {
+      throw PigeonError(code: "export_failed", message: "Nenhum ângulo pôde ser lido.", details: nil)
+    }
+
+    let videoComposition = AVMutableVideoComposition()
+    videoComposition.renderSize = renderSize
+    videoComposition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps.rounded()))
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = CMTimeRange(start: .zero, duration: cursor)
+    instruction.backgroundColor = UIColor.black.cgColor
+    instruction.layerInstructions = [layerInstruction]
+    videoComposition.instructions = [instruction]
+    if let path = request.overlayPngPath, let image = UIImage(contentsOfFile: path)?.cgImage {
+      videoComposition.animationTool = overlayTool(image: image, renderSize: renderSize)
+    }
+
+    try await write(composition: composition, videoComposition: videoComposition, to: request.outputPath)
+    return ExportedClip(path: request.outputPath, durationMs: Int64(cursor.seconds * 1000))
+  }
+
+  private static func write(
+    composition: AVComposition, videoComposition: AVVideoComposition, to outputPath: String
+  ) async throws {
+    let output = URL(fileURLWithPath: outputPath)
     try? FileManager.default.removeItem(at: output)
     try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
 
@@ -82,7 +150,6 @@ enum ClipExporter {
       throw PigeonError(
         code: "export_failed", message: session.error?.localizedDescription ?? "Falha ao gerar o vídeo.", details: nil)
     }
-    return ExportedClip(path: request.outputPath, durationMs: Int64(composition.duration.seconds * 1000))
   }
 
   /// A marca d'água no canto inferior direito, no tamanho em pixels do PNG.
@@ -96,13 +163,31 @@ enum ClipExporter {
     let width = CGFloat(image.width)
     let height = CGFloat(image.height)
     let mark = CALayer()
-    mark.contents = image
+    mark.contents = premultiplied(image) ?? image
+    mark.isOpaque = false
+    mark.backgroundColor = UIColor.clear.cgColor
+    mark.contentsGravity = .resizeAspect
     // Mesma margem do Android: 2,5% na horizontal, 3,5% na vertical. Origem embaixo à esquerda.
     mark.frame = CGRect(
       x: renderSize.width * 0.975 - width, y: renderSize.height * 0.035, width: width, height: height)
     parent.addSublayer(mark)
 
     return AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: parent)
+  }
+
+  /// Redesenha o PNG em sRGB com alfa pré-multiplicado. O compositor do
+  /// AVFoundation não respeita bem todo formato de alfa que um PNG pode trazer
+  /// e pinta o fundo transparente de preto.
+  private static func premultiplied(_ image: CGImage) -> CGImage? {
+    guard
+      let context = CGContext(
+        data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.clear(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return context.makeImage()
   }
 }
 

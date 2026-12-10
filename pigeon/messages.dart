@@ -16,7 +16,10 @@ import 'package:pigeon/pigeon.dart';
 )
 enum CameraLens { back, front }
 
-enum CaptureOrientation { portrait, landscape }
+/// Como o aparelho está, olhando a tela. [landscape] é girado no sentido
+/// anti-horário (DeviceOrientation.landscapeLeft do Flutter); [landscapeRight],
+/// no horário. Valor novo entra no fim: o índice vai pela ponte.
+enum CaptureOrientation { portrait, landscape, landscapeRight }
 
 /// O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
 /// próximo e devolve o que de fato ficou em [CameraSession].
@@ -135,6 +138,25 @@ class ExportRequest {
   String? overlayPngPath;
 }
 
+/// Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
+/// com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
+/// por cima do vídeo inteiro.
+class ReplayRequest {
+  ReplayRequest({
+    required this.inputPaths,
+    required this.outputPath,
+    required this.width,
+    required this.height,
+    this.overlayPngPath,
+  });
+
+  List<String> inputPaths;
+  String outputPath;
+  int width;
+  int height;
+  String? overlayPngPath;
+}
+
 class ExportedClip {
   ExportedClip({required this.path, required this.durationMs});
 
@@ -162,6 +184,10 @@ abstract class HighlightCameraHostApi {
   @async
   ExportedClip export(ExportRequest request);
 
+  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
+  @async
+  ExportedClip exportReplay(ReplayRequest request);
+
   /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
   @async
   void saveToGallery(String path, String album);
@@ -170,6 +196,10 @@ abstract class HighlightCameraHostApi {
   /// No iOS usa AVCaptureEventInteraction (17.2+); no Android o Dart escuta as
   /// teclas de volume direto, então aqui não faz nada.
   void setHardwareTriggerEnabled(bool enabled);
+
+  /// Para que lado a tela está agora. O Flutter só diz se ela está deitada,
+  /// não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
+  CaptureOrientation currentOrientation();
 }
 
 @FlutterApi()

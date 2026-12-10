@@ -49,6 +49,10 @@ public class SevenHighlightCameraPlugin: NSObject, FlutterPlugin, HighlightCamer
     try await ClipExporter.export(request)
   }
 
+  func exportReplay(request: ReplayRequest) async throws -> ExportedClip {
+    try await ClipExporter.exportReplay(request)
+  }
+
   func saveToGallery(path: String, album: String) async throws {
     try await GallerySaver.save(path: path)
   }
@@ -56,5 +60,16 @@ public class SevenHighlightCameraPlugin: NSObject, FlutterPlugin, HighlightCamer
   func setHardwareTriggerEnabled(enabled: Bool) throws {
     let trigger = trigger
     Task { @MainActor in trigger.setEnabled(enabled) }
+  }
+
+  /// Interface `.landscapeRight` = botão/home à direita = aparelho girado no
+  /// sentido anti-horário, que é o nosso `.landscape`.
+  func currentOrientation() throws -> CaptureOrientation {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    switch scene?.interfaceOrientation {
+    case .landscapeRight: return .landscape
+    case .landscapeLeft: return .landscapeRight
+    default: return .portrait
+    }
   }
 }

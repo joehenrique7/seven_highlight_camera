@@ -11,6 +11,7 @@ import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
@@ -66,11 +67,46 @@ internal class ClipExporter(private val context: Context) {
             .apply { overlayEffect(request.overlayPngPath)?.let { setEffects(Effects(ImmutableList.of(), ImmutableList.of<Effect>(it))) } }
             .build()
 
-        File(request.outputPath).parentFile?.mkdirs()
-        File(request.outputPath).delete()
+        val result = run(composition, request.outputPath)
+
+        val durationMs = if (result.durationMs != C.TIME_UNSET) result.durationMs else expectedDurationMs(segments)
+        return ExportedClip(path = request.outputPath, durationMs = durationMs)
+    }
+
+    /**
+     * Replay multiângulo: os clipes em sequência, cada um encaixado no quadro
+     * final sem cortar (Presentation com LAYOUT_SCALE_TO_FIT) — vertical e
+     * deitado podem se misturar. A marca d'água vale para a sequência inteira.
+     */
+    suspend fun exportReplay(request: ReplayRequest): ExportedClip {
+        val presentation = Presentation.createForWidthAndHeight(
+            request.width.toInt(),
+            request.height.toInt(),
+            Presentation.LAYOUT_SCALE_TO_FIT,
+        )
+        val items = request.inputPaths.map { path ->
+            EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(path))))
+                .setEffects(Effects(ImmutableList.of(), ImmutableList.of<Effect>(presentation)))
+                .build()
+        }
+        if (items.isEmpty()) throw FlutterError("export_failed", "Nenhum ângulo para juntar.")
+
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder(items).build())
+            // Um ângulo sem áudio (microfone negado) não pode quebrar a sequência.
+            .experimentalSetForceAudioTrack(true)
+            .apply { overlayEffect(request.overlayPngPath)?.let { setEffects(Effects(ImmutableList.of(), ImmutableList.of<Effect>(it))) } }
+            .build()
+
+        val result = run(composition, request.outputPath)
+        return ExportedClip(path = request.outputPath, durationMs = if (result.durationMs != C.TIME_UNSET) result.durationMs else 0L)
+    }
+
+    private suspend fun run(composition: Composition, outputPath: String): ExportResult {
+        File(outputPath).parentFile?.mkdirs()
+        File(outputPath).delete()
 
         // O Transformer exige uma thread com Looper; a principal serve.
-        val result = withContext(Dispatchers.Main) {
+        return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine<ExportResult> { cont ->
                 val transformer = Transformer.Builder(context)
                     .addListener(object : Transformer.Listener {
@@ -85,13 +121,10 @@ internal class ClipExporter(private val context: Context) {
                         }
                     })
                     .build()
-                transformer.start(composition, request.outputPath)
+                transformer.start(composition, outputPath)
                 cont.invokeOnCancellation { transformer.cancel() }
             }
         }
-
-        val durationMs = if (result.durationMs != C.TIME_UNSET) result.durationMs else expectedDurationMs(segments)
-        return ExportedClip(path = request.outputPath, durationMs = durationMs)
     }
 
     private fun overlayEffect(pngPath: String?): OverlayEffect? {

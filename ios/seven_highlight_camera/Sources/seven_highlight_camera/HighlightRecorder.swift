@@ -71,13 +71,22 @@ final class HighlightRecorder: NSObject, FlutterTexture,
     fps = try configureFormat(device, config)
 
     if let connection = videoOutput.connection(with: .video) {
-      let portrait = config.orientation == .portrait
+      // Paisagem = aparelho girado no sentido anti-horário; paisagem à direita,
+      // no horário (mesma convenção do Android).
       if #available(iOS 17.0, *) {
-        let angle: CGFloat = portrait ? 90 : 0
+        let angle: CGFloat
+        switch config.orientation {
+        case .portrait: angle = 90
+        case .landscape: angle = 0
+        case .landscapeRight: angle = 180
+        }
         if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
       } else if connection.isVideoOrientationSupported {
-        // Paisagem = aparelho girado no sentido anti-horário (mesma convenção do Android).
-        connection.videoOrientation = portrait ? .portrait : .landscapeRight
+        switch config.orientation {
+        case .portrait: connection.videoOrientation = .portrait
+        case .landscape: connection.videoOrientation = .landscapeRight
+        case .landscapeRight: connection.videoOrientation = .landscapeLeft
+        }
       }
       if position == .front, connection.isVideoMirroringSupported {
         connection.isVideoMirrored = true
@@ -146,12 +155,17 @@ final class HighlightRecorder: NSObject, FlutterTexture,
     let end = Double(request.endEpochMs) / 1000 - offset
     let start = end - Double(request.durationMs) / 1000
 
+    let clock = Date()
+    NSLog("[highlight] corte pedido: %.1fs, fim em %.2fs", Double(request.durationMs) / 1000, end - Self.hostNow())
     let deadline = Date().addingTimeInterval(max(0, end - Self.hostNow()) + 3)
     while (buffer.newestSeconds ?? -.infinity) < end, Date() < deadline, isOpen {
       try await Task.sleep(nanoseconds: 30_000_000)
     }
 
     let (frames, audio) = buffer.slice(start: start, end: end)
+    NSLog(
+      "[highlight] buffer lido em %.2fs: %ld quadros, %ld blocos de áudio, buffer com %.1fs",
+      Date().timeIntervalSince(clock), frames.count, audio.count, buffer.bufferedSeconds)
     guard frames.count >= 2, let first = frames.first, let last = frames.last,
       let format = CMSampleBufferGetFormatDescription(first.sample)
     else {

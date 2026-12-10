@@ -112,9 +112,13 @@ enum CameraLens {
   front;
 }
 
+/// Como o aparelho está, olhando a tela. [landscape] é girado no sentido
+/// anti-horário (DeviceOrientation.landscapeLeft do Flutter); [landscapeRight],
+/// no horário. Valor novo entra no fim: o índice vai pela ponte.
 enum CaptureOrientation {
   portrait,
-  landscape;
+  landscape,
+  landscapeRight;
 }
 
 /// O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
@@ -487,6 +491,74 @@ class ExportRequest {
   }
 }
 
+/// Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
+/// com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
+/// por cima do vídeo inteiro.
+class ReplayRequest {
+  ReplayRequest({
+    required this.inputPaths,
+    required this.outputPath,
+    required this.width,
+    required this.height,
+    this.overlayPngPath,
+  });
+
+  List<String> inputPaths;
+
+  String outputPath;
+
+  int width;
+
+  int height;
+
+  String? overlayPngPath;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      inputPaths,
+      outputPath,
+      width,
+      height,
+      overlayPngPath,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static ReplayRequest decode(Object result) {
+    result as List<Object?>;
+    return ReplayRequest(
+      inputPaths: (result[0]! as List<Object?>).cast<String>(),
+      outputPath: result[1]! as String,
+      width: result[2]! as int,
+      height: result[3]! as int,
+      overlayPngPath: result[4] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ReplayRequest || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(inputPaths, other.inputPaths) && _deepEquals(outputPath, other.outputPath) && _deepEquals(width, other.width) && _deepEquals(height, other.height) && _deepEquals(overlayPngPath, other.overlayPngPath);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ReplayRequest(inputPaths: $inputPaths, outputPath: $outputPath, width: $width, height: $height, overlayPngPath: $overlayPngPath)';
+  }
+}
+
 class ExportedClip {
   ExportedClip({
     required this.path,
@@ -566,8 +638,11 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ExportRequest) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is ExportedClip) {
+    }    else if (value is ReplayRequest) {
       buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    }    else if (value is ExportedClip) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -594,6 +669,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 135:
         return ExportRequest.decode(readValue(buffer)!);
       case 136:
+        return ReplayRequest.decode(readValue(buffer)!);
+      case 137:
         return ExportedClip.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -726,6 +803,25 @@ class HighlightCameraHostApi {
     return pigeonVar_replyValue! as ExportedClip;
   }
 
+  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
+  Future<ExportedClip> exportReplay(ReplayRequest request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportReplay$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[request]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as ExportedClip;
+  }
+
   /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
   Future<void> saveToGallery(String path, String album) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.saveToGallery$pigeonVar_messageChannelSuffix';
@@ -762,6 +858,26 @@ class HighlightCameraHostApi {
         isNullValid: true,
     )
     ;
+  }
+
+  /// Para que lado a tela está agora. O Flutter só diz se ela está deitada,
+  /// não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
+  Future<CaptureOrientation> currentOrientation() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.currentOrientation$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CaptureOrientation;
   }
 }
 

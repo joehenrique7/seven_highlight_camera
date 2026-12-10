@@ -193,9 +193,13 @@ enum CameraLens: Int, CaseIterable {
   case front = 1
 }
 
+/// Como o aparelho está, olhando a tela. [landscape] é girado no sentido
+/// anti-horário (DeviceOrientation.landscapeLeft do Flutter); [landscapeRight],
+/// no horário. Valor novo entra no fim: o índice vai pela ponte.
 enum CaptureOrientation: Int, CaseIterable {
   case portrait = 0
   case landscape = 1
+  case landscapeRight = 2
 }
 
 /// O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
@@ -520,6 +524,65 @@ struct ExportRequest: Hashable, CustomStringConvertible {
   }
 }
 
+/// Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
+/// com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
+/// por cima do vídeo inteiro.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct ReplayRequest: Hashable, CustomStringConvertible {
+  var inputPaths: [String]
+  var outputPath: String
+  var width: Int64
+  var height: Int64
+  var overlayPngPath: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> ReplayRequest? {
+    let inputPaths = pigeonVar_list[0] as! [String]
+    let outputPath = pigeonVar_list[1] as! String
+    let width = pigeonVar_list[2] as! Int64
+    let height = pigeonVar_list[3] as! Int64
+    let overlayPngPath: String? = nilOrValue(pigeonVar_list[4])
+
+    return ReplayRequest(
+      inputPaths: inputPaths,
+      outputPath: outputPath,
+      width: width,
+      height: height,
+      overlayPngPath: overlayPngPath
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      inputPaths,
+      outputPath,
+      width,
+      height,
+      overlayPngPath,
+    ]
+  }
+  static func == (lhs: ReplayRequest, rhs: ReplayRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.inputPaths, rhs.inputPaths) && MessagesPigeonInternal.deepEquals(lhs.outputPath, rhs.outputPath) && MessagesPigeonInternal.deepEquals(lhs.width, rhs.width) && MessagesPigeonInternal.deepEquals(lhs.height, rhs.height) && MessagesPigeonInternal.deepEquals(lhs.overlayPngPath, rhs.overlayPngPath)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("ReplayRequest")
+    MessagesPigeonInternal.deepHash(value: inputPaths, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: outputPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: width, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: height, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: overlayPngPath, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "ReplayRequest(inputPaths: \(String(describing: inputPaths)), outputPath: \(String(describing: outputPath)), width: \(String(describing: width)), height: \(String(describing: height)), overlayPngPath: \(String(describing: overlayPngPath)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct ExportedClip: Hashable, CustomStringConvertible {
   var path: String
@@ -586,6 +649,8 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
     case 135:
       return ExportRequest.fromList(self.readValue() as! [Any?])
     case 136:
+      return ReplayRequest.fromList(self.readValue() as! [Any?])
+    case 137:
       return ExportedClip.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -616,8 +681,11 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? ExportRequest {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportedClip {
+    } else if let value = value as? ReplayRequest {
       super.writeByte(136)
+      super.writeValue(value.toList())
+    } else if let value = value as? ExportedClip {
+      super.writeByte(137)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -650,12 +718,17 @@ protocol HighlightCameraHostApi {
   func bufferedMs() throws -> Int64
   func capture(request: CaptureRequest) async throws -> CapturedClip
   func export(request: ExportRequest) async throws -> ExportedClip
+  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
+  func exportReplay(request: ReplayRequest) async throws -> ExportedClip
   /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
   func saveToGallery(path: String, album: String) async throws
   /// Botões físicos como gatilho (volume, controle Bluetooth de selfie).
   /// No iOS usa AVCaptureEventInteraction (17.2+); no Android o Dart escuta as
   /// teclas de volume direto, então aqui não faz nada.
   func setHardwareTriggerEnabled(enabled: Bool) throws
+  /// Para que lado a tela está agora. O Flutter só diz se ela está deitada,
+  /// não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
+  func currentOrientation() throws -> CaptureOrientation
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -760,6 +833,24 @@ class HighlightCameraHostApiSetup {
     } else {
       exportChannel.setMessageHandler(nil)
     }
+    /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
+    let exportReplayChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportReplay\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      exportReplayChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! ReplayRequest
+        Task { @MainActor in
+          do {
+            let result = try await api.exportReplay(request: requestArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      exportReplayChannel.setMessageHandler(nil)
+    }
     /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
     let saveToGalleryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.saveToGallery\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
@@ -796,6 +887,21 @@ class HighlightCameraHostApiSetup {
       }
     } else {
       setHardwareTriggerEnabledChannel.setMessageHandler(nil)
+    }
+    /// Para que lado a tela está agora. O Flutter só diz se ela está deitada,
+    /// não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
+    let currentOrientationChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.currentOrientation\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      currentOrientationChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.currentOrientation()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      currentOrientationChannel.setMessageHandler(nil)
     }
   }
 }
