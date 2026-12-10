@@ -18,6 +18,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.Log
 import android.util.Range
 import android.util.Size
 import android.view.Surface
@@ -61,8 +62,8 @@ internal class HighlightRecorder(
     private var rotationDegrees = 0
     private var fps = 30
 
-    /** true quando o sensor carimba os quadros em elapsedRealtime; senão, em nanoTime. */
-    private var realtimeClock = false
+    /** Relógio dos carimbos dos quadros: o declarado pela câmera, conferido no 1º quadro. */
+    @Volatile private var frameClock = FrameClock(declaredRealtime = false)
 
     val isOpen: Boolean get() = running
 
@@ -78,8 +79,10 @@ internal class HighlightRecorder(
         val chars = manager.getCameraCharacteristics(cameraId)
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?: throw FlutterError("no_camera", "Câmera sem configurações de stream.")
-        realtimeClock = chars.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
-            CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+        frameClock = FrameClock(
+            declaredRealtime = chars.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+                CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME,
+        )
 
         val (size, chosenFps) = chooseSizeAndFps(map, chars, config)
         fps = chosenFps
@@ -223,6 +226,10 @@ internal class HighlightRecorder(
                         out.position(info.offset)
                         out.get(bytes)
                         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                        val clock = frameClock
+                        if (clock.onFrame(info.presentationTimeUs, System.nanoTime() / 1000, SystemClock.elapsedRealtimeNanos() / 1000)) {
+                            Log.i(TAG, "Relógio dos quadros: ${clock.source}")
+                        }
                         buffer.addFrame(EncodedFrame(bytes, info.presentationTimeUs, key))
                     }
                     codec.releaseOutputBuffer(index, false)
@@ -268,6 +275,12 @@ internal class HighlightRecorder(
                 val chunk = ByteArray(CHUNK_BYTES)
                 val read = record.read(chunk, 0, chunk.size)
                 if (read <= 0) continue
+                // Antes do 1º quadro o relógio dos carimbos ainda não é certo: um pedaço
+                // carimbado no relógio errado travaria a limpeza do áudio no buffer.
+                if (!frameClock.calibrated) {
+                    framesRead += read / 2
+                    continue
+                }
                 val samples = read / 2
                 // Instante da 1ª amostra do pedaço, pelo carimbo do hardware quando há.
                 val ptsUs = if (record.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
@@ -286,10 +299,10 @@ internal class HighlightRecorder(
 
     /** "Agora" no mesmo relógio que carimba os quadros da câmera. */
     private fun clockNowUs(): Long =
-        if (realtimeClock) SystemClock.elapsedRealtimeNanos() / 1000 else System.nanoTime() / 1000
+        frameClock.nowUs(System.nanoTime() / 1000, SystemClock.elapsedRealtimeNanos() / 1000)
 
     private fun monotonicToClockUs(monoNs: Long): Long =
-        if (realtimeClock) (monoNs + (SystemClock.elapsedRealtimeNanos() - System.nanoTime())) / 1000 else monoNs / 1000
+        frameClock.fromMonotonicUs(monoNs / 1000, System.nanoTime() / 1000, SystemClock.elapsedRealtimeNanos() / 1000)
 
     // --- câmera ----------------------------------------------------------
 
@@ -394,5 +407,6 @@ internal class HighlightRecorder(
     companion object {
         const val SAMPLE_RATE = 48_000
         private const val CHUNK_BYTES = 4096 // ~43ms de áudio mono 16-bit
+        private const val TAG = "SevenHighlightCamera"
     }
 }

@@ -1,3 +1,7 @@
+## 0.1.2
+
+* Android: o relógio dos quadros é conferido no primeiro quadro, em vez de confiar no `SENSOR_INFO_TIMESTAMP_SOURCE` declarado pela câmera. Em aparelho que declara um relógio e carimba em outro (Galaxy A12), o corte saía com menos de 1 s.
+
 ## 0.1.1
 
 * Corte com limite de tempo: a tela não fica mais girando para sempre se o nativo travar.

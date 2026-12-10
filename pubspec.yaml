@@ -1,6 +1,6 @@
 name: seven_highlight_camera
 description: "Câmera de highlights: grava em buffer circular e corta os últimos segundos sem recodificar."
-version: 0.1.1
+version: 0.1.2
 homepage:
 
 environment:
