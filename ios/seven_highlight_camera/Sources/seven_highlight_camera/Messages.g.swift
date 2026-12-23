@@ -202,6 +202,14 @@ enum CaptureOrientation: Int, CaseIterable {
   case landscapeRight = 2
 }
 
+/// Como um trecho ocupa o quadro final quando a proporção não bate.
+/// [fit] encaixa inteiro (faixa preta onde sobrar); [fill] preenche e corta as
+/// bordas pelo centro (deitado → Story 9:16, por exemplo).
+enum TimelineFit: Int, CaseIterable {
+  case fit = 0
+  case fill = 1
+}
+
 /// O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
 /// próximo e devolve o que de fato ficou em [CameraSession].
 ///
@@ -524,62 +532,210 @@ struct ExportRequest: Hashable, CustomStringConvertible {
   }
 }
 
-/// Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
-/// com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
-/// por cima do vídeo inteiro.
+/// Um pedaço da linha do tempo: um trecho de um arquivo, numa velocidade.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
-struct ReplayRequest: Hashable, CustomStringConvertible {
-  var inputPaths: [String]
-  var outputPath: String
-  var width: Int64
-  var height: Int64
+struct TimelineSegment: Hashable, CustomStringConvertible {
+  /// Vídeo; ou, com [still], uma imagem (PNG) do tamanho do quadro final.
+  var inputPath: String
+  /// [inputPath] é uma imagem parada, mostrada por `endMs - startMs` (o cartão
+  /// de encerramento, por exemplo). Precisa vir depois de um trecho de vídeo.
+  var still: Bool
+  /// Desenha a marca d'água da [TimelineRequest] neste trecho. Desligado no
+  /// cartão de encerramento, que já é a marca.
+  var watermark: Bool
+  /// Trecho no tempo do arquivo de entrada.
+  var startMs: Int64
+  var endMs: Int64
+  /// 1.0 = normal; 0.5 = câmera lenta. Limitado a [0.1, 1.0].
+  var speed: Double
+  /// PNG do tamanho do quadro final, por cima só deste trecho (selo "REPLAY",
+  /// nome da câmera...). Transparente onde não desenha.
   var overlayPngPath: String? = nil
+  /// O trecho entra saindo do preto (ou do branco, com [fadeWhite]) nesse tempo.
+  var fadeInMs: Int64? = nil
+  /// O trecho sai indo para o preto (ou para o branco) nesse tempo, no fim.
+  var fadeOutMs: Int64? = nil
+  /// O fade vai para o branco (clarão) em vez do preto.
+  var fadeWhite: Bool? = nil
+  /// O trecho entra com zoom (ampliado, voltando ao normal) nesse tempo.
+  /// Não muda selos nem marca d'água, só o quadro.
+  var zoomInMs: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
-  static func fromList(_ pigeonVar_list: [Any?]) -> ReplayRequest? {
-    let inputPaths = pigeonVar_list[0] as! [String]
-    let outputPath = pigeonVar_list[1] as! String
-    let width = pigeonVar_list[2] as! Int64
-    let height = pigeonVar_list[3] as! Int64
-    let overlayPngPath: String? = nilOrValue(pigeonVar_list[4])
+  static func fromList(_ pigeonVar_list: [Any?]) -> TimelineSegment? {
+    let inputPath = pigeonVar_list[0] as! String
+    let still = pigeonVar_list[1] as! Bool
+    let watermark = pigeonVar_list[2] as! Bool
+    let startMs = pigeonVar_list[3] as! Int64
+    let endMs = pigeonVar_list[4] as! Int64
+    let speed = pigeonVar_list[5] as! Double
+    let overlayPngPath: String? = nilOrValue(pigeonVar_list[6])
+    let fadeInMs: Int64? = nilOrValue(pigeonVar_list[7])
+    let fadeOutMs: Int64? = nilOrValue(pigeonVar_list[8])
+    let fadeWhite: Bool? = nilOrValue(pigeonVar_list[9])
+    let zoomInMs: Int64? = nilOrValue(pigeonVar_list[10])
 
-    return ReplayRequest(
-      inputPaths: inputPaths,
-      outputPath: outputPath,
-      width: width,
-      height: height,
-      overlayPngPath: overlayPngPath
+    return TimelineSegment(
+      inputPath: inputPath,
+      still: still,
+      watermark: watermark,
+      startMs: startMs,
+      endMs: endMs,
+      speed: speed,
+      overlayPngPath: overlayPngPath,
+      fadeInMs: fadeInMs,
+      fadeOutMs: fadeOutMs,
+      fadeWhite: fadeWhite,
+      zoomInMs: zoomInMs
     )
   }
   func toList() -> [Any?] {
     return [
-      inputPaths,
-      outputPath,
-      width,
-      height,
+      inputPath,
+      still,
+      watermark,
+      startMs,
+      endMs,
+      speed,
       overlayPngPath,
+      fadeInMs,
+      fadeOutMs,
+      fadeWhite,
+      zoomInMs,
     ]
   }
-  static func == (lhs: ReplayRequest, rhs: ReplayRequest) -> Bool {
+  static func == (lhs: TimelineSegment, rhs: TimelineSegment) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.inputPaths, rhs.inputPaths) && MessagesPigeonInternal.deepEquals(lhs.outputPath, rhs.outputPath) && MessagesPigeonInternal.deepEquals(lhs.width, rhs.width) && MessagesPigeonInternal.deepEquals(lhs.height, rhs.height) && MessagesPigeonInternal.deepEquals(lhs.overlayPngPath, rhs.overlayPngPath)
+    return MessagesPigeonInternal.deepEquals(lhs.inputPath, rhs.inputPath) && MessagesPigeonInternal.deepEquals(lhs.still, rhs.still) && MessagesPigeonInternal.deepEquals(lhs.watermark, rhs.watermark) && MessagesPigeonInternal.deepEquals(lhs.startMs, rhs.startMs) && MessagesPigeonInternal.deepEquals(lhs.endMs, rhs.endMs) && MessagesPigeonInternal.deepEquals(lhs.speed, rhs.speed) && MessagesPigeonInternal.deepEquals(lhs.overlayPngPath, rhs.overlayPngPath) && MessagesPigeonInternal.deepEquals(lhs.fadeInMs, rhs.fadeInMs) && MessagesPigeonInternal.deepEquals(lhs.fadeOutMs, rhs.fadeOutMs) && MessagesPigeonInternal.deepEquals(lhs.fadeWhite, rhs.fadeWhite) && MessagesPigeonInternal.deepEquals(lhs.zoomInMs, rhs.zoomInMs)
   }
 
   func hash(into hasher: inout Hasher) {
-    hasher.combine("ReplayRequest")
-    MessagesPigeonInternal.deepHash(value: inputPaths, hasher: &hasher)
-    MessagesPigeonInternal.deepHash(value: outputPath, hasher: &hasher)
-    MessagesPigeonInternal.deepHash(value: width, hasher: &hasher)
-    MessagesPigeonInternal.deepHash(value: height, hasher: &hasher)
+    hasher.combine("TimelineSegment")
+    MessagesPigeonInternal.deepHash(value: inputPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: still, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: watermark, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: startMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: endMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: speed, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: overlayPngPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: fadeInMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: fadeOutMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: fadeWhite, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: zoomInMs, hasher: &hasher)
   }
 
   public var description: String {
-    return "ReplayRequest(inputPaths: \(String(describing: inputPaths)), outputPath: \(String(describing: outputPath)), width: \(String(describing: width)), height: \(String(describing: height)), overlayPngPath: \(String(describing: overlayPngPath)))"
+    return "TimelineSegment(inputPath: \(String(describing: inputPath)), still: \(String(describing: still)), watermark: \(String(describing: watermark)), startMs: \(String(describing: startMs)), endMs: \(String(describing: endMs)), speed: \(String(describing: speed)), overlayPngPath: \(String(describing: overlayPngPath)), fadeInMs: \(String(describing: fadeInMs)), fadeOutMs: \(String(describing: fadeOutMs)), fadeWhite: \(String(describing: fadeWhite)), zoomInMs: \(String(describing: zoomInMs)))"
+  }
+}
+
+/// Montagem genérica: os trechos um depois do outro, cada um encaixado ou
+/// recortado no quadro [width]x[height], com a marca d'água por cima de tudo.
+/// O desenho da montagem (que trecho, de qual ângulo, em que velocidade) é
+/// decidido no Dart; o nativo só executa.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct TimelineRequest: Hashable, CustomStringConvertible {
+  var segments: [TimelineSegment]
+  var outputPath: String
+  var width: Int64
+  var height: Int64
+  var fit: TimelineFit
+  /// Marca d'água: PNGs do tamanho do quadro final, por cima de tudo nos
+  /// trechos com `watermark`. Com mais de um, revezam a cada
+  /// [watermarkIntervalMs] do vídeo final (o @ que troca de lugar, como no
+  /// TikTok), contando do começo do vídeo e não de cada trecho.
+  var watermarkPngPaths: [String]? = nil
+  var watermarkIntervalMs: Int64
+  /// Filtro de cor dos trechos de vídeo (não das imagens paradas, selos nem
+  /// marca): a mesma matriz 4x5 do `ColorFilter.matrix` do Flutter, linha a
+  /// linha (R, G, B, A), com o deslocamento na 5ª coluna em 0..255. Assim a
+  /// prévia no app e o vídeo final usam exatamente a mesma conta.
+  var colorMatrix: [Double]? = nil
+  /// Música de fundo (m4a/mp3/aac), tocada a partir de [musicStartMs] por todo
+  /// o vídeo, saindo em fade no fim.
+  var musicPath: String? = nil
+  var musicStartMs: Int64
+  /// 0..1. Com música, o som da quadra costuma ficar baixo ou mudo.
+  var musicVolume: Double
+  var originalVolume: Double
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> TimelineRequest? {
+    let segments = pigeonVar_list[0] as! [TimelineSegment]
+    let outputPath = pigeonVar_list[1] as! String
+    let width = pigeonVar_list[2] as! Int64
+    let height = pigeonVar_list[3] as! Int64
+    let fit = pigeonVar_list[4] as! TimelineFit
+    let watermarkPngPaths: [String]? = nilOrValue(pigeonVar_list[5])
+    let watermarkIntervalMs = pigeonVar_list[6] as! Int64
+    let colorMatrix: [Double]? = nilOrValue(pigeonVar_list[7])
+    let musicPath: String? = nilOrValue(pigeonVar_list[8])
+    let musicStartMs = pigeonVar_list[9] as! Int64
+    let musicVolume = pigeonVar_list[10] as! Double
+    let originalVolume = pigeonVar_list[11] as! Double
+
+    return TimelineRequest(
+      segments: segments,
+      outputPath: outputPath,
+      width: width,
+      height: height,
+      fit: fit,
+      watermarkPngPaths: watermarkPngPaths,
+      watermarkIntervalMs: watermarkIntervalMs,
+      colorMatrix: colorMatrix,
+      musicPath: musicPath,
+      musicStartMs: musicStartMs,
+      musicVolume: musicVolume,
+      originalVolume: originalVolume
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      segments,
+      outputPath,
+      width,
+      height,
+      fit,
+      watermarkPngPaths,
+      watermarkIntervalMs,
+      colorMatrix,
+      musicPath,
+      musicStartMs,
+      musicVolume,
+      originalVolume,
+    ]
+  }
+  static func == (lhs: TimelineRequest, rhs: TimelineRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.segments, rhs.segments) && MessagesPigeonInternal.deepEquals(lhs.outputPath, rhs.outputPath) && MessagesPigeonInternal.deepEquals(lhs.width, rhs.width) && MessagesPigeonInternal.deepEquals(lhs.height, rhs.height) && MessagesPigeonInternal.deepEquals(lhs.fit, rhs.fit) && MessagesPigeonInternal.deepEquals(lhs.watermarkPngPaths, rhs.watermarkPngPaths) && MessagesPigeonInternal.deepEquals(lhs.watermarkIntervalMs, rhs.watermarkIntervalMs) && MessagesPigeonInternal.deepEquals(lhs.colorMatrix, rhs.colorMatrix) && MessagesPigeonInternal.deepEquals(lhs.musicPath, rhs.musicPath) && MessagesPigeonInternal.deepEquals(lhs.musicStartMs, rhs.musicStartMs) && MessagesPigeonInternal.deepEquals(lhs.musicVolume, rhs.musicVolume) && MessagesPigeonInternal.deepEquals(lhs.originalVolume, rhs.originalVolume)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("TimelineRequest")
+    MessagesPigeonInternal.deepHash(value: segments, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: outputPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: width, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: height, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: fit, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: watermarkPngPaths, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: watermarkIntervalMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: colorMatrix, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: musicPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: musicStartMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: musicVolume, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: originalVolume, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "TimelineRequest(segments: \(String(describing: segments)), outputPath: \(String(describing: outputPath)), width: \(String(describing: width)), height: \(String(describing: height)), fit: \(String(describing: fit)), watermarkPngPaths: \(String(describing: watermarkPngPaths)), watermarkIntervalMs: \(String(describing: watermarkIntervalMs)), colorMatrix: \(String(describing: colorMatrix)), musicPath: \(String(describing: musicPath)), musicStartMs: \(String(describing: musicStartMs)), musicVolume: \(String(describing: musicVolume)), originalVolume: \(String(describing: originalVolume)))"
   }
 }
 
@@ -623,6 +779,61 @@ struct ExportedClip: Hashable, CustomStringConvertible {
   }
 }
 
+/// Um quadro exato do vídeo, para congelar a imagem (a transição de giro do
+/// app). Sem tolerância: é o quadro de [timeMs], não o quadro-chave mais perto.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct FrameRequest: Hashable, CustomStringConvertible {
+  var inputPath: String
+  var timeMs: Int64
+  /// JPEG, já na orientação de exibição (rotação do arquivo aplicada).
+  var outputPath: String
+  /// Maior lado da imagem, em pixels; 0 = tamanho original.
+  var maxSide: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> FrameRequest? {
+    let inputPath = pigeonVar_list[0] as! String
+    let timeMs = pigeonVar_list[1] as! Int64
+    let outputPath = pigeonVar_list[2] as! String
+    let maxSide = pigeonVar_list[3] as! Int64
+
+    return FrameRequest(
+      inputPath: inputPath,
+      timeMs: timeMs,
+      outputPath: outputPath,
+      maxSide: maxSide
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      inputPath,
+      timeMs,
+      outputPath,
+      maxSide,
+    ]
+  }
+  static func == (lhs: FrameRequest, rhs: FrameRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.inputPath, rhs.inputPath) && MessagesPigeonInternal.deepEquals(lhs.timeMs, rhs.timeMs) && MessagesPigeonInternal.deepEquals(lhs.outputPath, rhs.outputPath) && MessagesPigeonInternal.deepEquals(lhs.maxSide, rhs.maxSide)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("FrameRequest")
+    MessagesPigeonInternal.deepHash(value: inputPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: timeMs, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: outputPath, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: maxSide, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "FrameRequest(inputPath: \(String(describing: inputPath)), timeMs: \(String(describing: timeMs)), outputPath: \(String(describing: outputPath)), maxSide: \(String(describing: maxSide)))"
+  }
+}
+
 private class MessagesPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -639,19 +850,29 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
       }
       return nil
     case 131:
-      return CameraConfig.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return TimelineFit(rawValue: enumResultAsInt)
+      }
+      return nil
     case 132:
-      return CameraSession.fromList(self.readValue() as! [Any?])
+      return CameraConfig.fromList(self.readValue() as! [Any?])
     case 133:
-      return CaptureRequest.fromList(self.readValue() as! [Any?])
+      return CameraSession.fromList(self.readValue() as! [Any?])
     case 134:
-      return CapturedClip.fromList(self.readValue() as! [Any?])
+      return CaptureRequest.fromList(self.readValue() as! [Any?])
     case 135:
-      return ExportRequest.fromList(self.readValue() as! [Any?])
+      return CapturedClip.fromList(self.readValue() as! [Any?])
     case 136:
-      return ReplayRequest.fromList(self.readValue() as! [Any?])
+      return ExportRequest.fromList(self.readValue() as! [Any?])
     case 137:
+      return TimelineSegment.fromList(self.readValue() as! [Any?])
+    case 138:
+      return TimelineRequest.fromList(self.readValue() as! [Any?])
+    case 139:
       return ExportedClip.fromList(self.readValue() as! [Any?])
+    case 140:
+      return FrameRequest.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -666,26 +887,35 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? CaptureOrientation {
       super.writeByte(130)
       super.writeValue(value.rawValue)
-    } else if let value = value as? CameraConfig {
+    } else if let value = value as? TimelineFit {
       super.writeByte(131)
-      super.writeValue(value.toList())
-    } else if let value = value as? CameraSession {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? CameraConfig {
       super.writeByte(132)
       super.writeValue(value.toList())
-    } else if let value = value as? CaptureRequest {
+    } else if let value = value as? CameraSession {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? CapturedClip {
+    } else if let value = value as? CaptureRequest {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportRequest {
+    } else if let value = value as? CapturedClip {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? ReplayRequest {
+    } else if let value = value as? ExportRequest {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportedClip {
+    } else if let value = value as? TimelineSegment {
       super.writeByte(137)
+      super.writeValue(value.toList())
+    } else if let value = value as? TimelineRequest {
+      super.writeByte(138)
+      super.writeValue(value.toList())
+    } else if let value = value as? ExportedClip {
+      super.writeByte(139)
+      super.writeValue(value.toList())
+    } else if let value = value as? FrameRequest {
+      super.writeByte(140)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -718,9 +948,11 @@ protocol HighlightCameraHostApi {
   func bufferedMs() throws -> Int64
   func capture(request: CaptureRequest) async throws -> CapturedClip
   func export(request: ExportRequest) async throws -> ExportedClip
-  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
-  func exportReplay(request: ReplayRequest) async throws -> ExportedClip
+  /// Monta vários trechos (de um ou mais arquivos) num vídeo só.
+  func exportTimeline(request: TimelineRequest) async throws -> ExportedClip
   /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
+  /// Grava o quadro pedido e devolve o caminho do arquivo.
+  func frameAt(request: FrameRequest) async throws -> String
   func saveToGallery(path: String, album: String) async throws
   /// Botões físicos como gatilho (volume, controle Bluetooth de selfie).
   /// No iOS usa AVCaptureEventInteraction (17.2+); no Android o Dart escuta as
@@ -833,15 +1065,15 @@ class HighlightCameraHostApiSetup {
     } else {
       exportChannel.setMessageHandler(nil)
     }
-    /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
-    let exportReplayChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportReplay\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// Monta vários trechos (de um ou mais arquivos) num vídeo só.
+    let exportTimelineChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportTimeline\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      exportReplayChannel.setMessageHandler { message, reply in
+      exportTimelineChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let requestArg = args[0] as! ReplayRequest
+        let requestArg = args[0] as! TimelineRequest
         Task { @MainActor in
           do {
-            let result = try await api.exportReplay(request: requestArg)
+            let result = try await api.exportTimeline(request: requestArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -849,9 +1081,27 @@ class HighlightCameraHostApiSetup {
         }
       }
     } else {
-      exportReplayChannel.setMessageHandler(nil)
+      exportTimelineChannel.setMessageHandler(nil)
     }
     /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
+    /// Grava o quadro pedido e devolve o caminho do arquivo.
+    let frameAtChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.frameAt\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      frameAtChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! FrameRequest
+        Task { @MainActor in
+          do {
+            let result = try await api.frameAt(request: requestArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      frameAtChannel.setMessageHandler(nil)
+    }
     let saveToGalleryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.saveToGallery\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       saveToGalleryChannel.setMessageHandler { message, reply in

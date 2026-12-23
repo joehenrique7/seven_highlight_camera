@@ -49,8 +49,12 @@ public class SevenHighlightCameraPlugin: NSObject, FlutterPlugin, HighlightCamer
     try await ClipExporter.export(request)
   }
 
-  func exportReplay(request: ReplayRequest) async throws -> ExportedClip {
-    try await ClipExporter.exportReplay(request)
+  func exportTimeline(request: TimelineRequest) async throws -> ExportedClip {
+    try await TimelineExporter.export(request)
+  }
+
+  func frameAt(request: FrameRequest) async throws -> String {
+    try await FrameGrabber.frame(request)
   }
 
   func saveToGallery(path: String, album: String) async throws {

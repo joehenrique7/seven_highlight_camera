@@ -138,23 +138,114 @@ class ExportRequest {
   String? overlayPngPath;
 }
 
-/// Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
-/// com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
-/// por cima do vídeo inteiro.
-class ReplayRequest {
-  ReplayRequest({
-    required this.inputPaths,
+/// Como um trecho ocupa o quadro final quando a proporção não bate.
+/// [fit] encaixa inteiro (faixa preta onde sobrar); [fill] preenche e corta as
+/// bordas pelo centro (deitado → Story 9:16, por exemplo).
+enum TimelineFit { fit, fill }
+
+/// Um pedaço da linha do tempo: um trecho de um arquivo, numa velocidade.
+class TimelineSegment {
+  TimelineSegment({
+    required this.inputPath,
+    required this.startMs,
+    required this.endMs,
+    required this.speed,
+    required this.still,
+    required this.watermark,
+    this.overlayPngPath,
+    this.fadeInMs,
+    this.fadeOutMs,
+    this.fadeWhite,
+    this.zoomInMs,
+  });
+
+  /// Vídeo; ou, com [still], uma imagem (PNG) do tamanho do quadro final.
+  String inputPath;
+
+  /// [inputPath] é uma imagem parada, mostrada por `endMs - startMs` (o cartão
+  /// de encerramento, por exemplo). Precisa vir depois de um trecho de vídeo.
+  bool still;
+
+  /// Desenha a marca d'água da [TimelineRequest] neste trecho. Desligado no
+  /// cartão de encerramento, que já é a marca.
+  bool watermark;
+
+  /// Trecho no tempo do arquivo de entrada.
+  int startMs;
+  int endMs;
+
+  /// 1.0 = normal; 0.5 = câmera lenta. Limitado a [0.1, 1.0].
+  double speed;
+
+  /// PNG do tamanho do quadro final, por cima só deste trecho (selo "REPLAY",
+  /// nome da câmera...). Transparente onde não desenha.
+  String? overlayPngPath;
+
+  // Transição: medida no tempo do vídeo final (já com a velocidade), e
+  // desenhada só neste trecho — os trechos não se sobrepõem, então a troca é
+  // "sai escurecendo → entra clareando" entre dois trechos vizinhos.
+
+  /// O trecho entra saindo do preto (ou do branco, com [fadeWhite]) nesse tempo.
+  int? fadeInMs;
+
+  /// O trecho sai indo para o preto (ou para o branco) nesse tempo, no fim.
+  int? fadeOutMs;
+
+  /// O fade vai para o branco (clarão) em vez do preto.
+  bool? fadeWhite;
+
+  /// O trecho entra com zoom (ampliado, voltando ao normal) nesse tempo.
+  /// Não muda selos nem marca d'água, só o quadro.
+  int? zoomInMs;
+}
+
+/// Montagem genérica: os trechos um depois do outro, cada um encaixado ou
+/// recortado no quadro [width]x[height], com a marca d'água por cima de tudo.
+/// O desenho da montagem (que trecho, de qual ângulo, em que velocidade) é
+/// decidido no Dart; o nativo só executa.
+class TimelineRequest {
+  TimelineRequest({
+    required this.segments,
     required this.outputPath,
     required this.width,
     required this.height,
-    this.overlayPngPath,
+    required this.fit,
+    this.watermarkPngPaths,
+    required this.watermarkIntervalMs,
+    this.colorMatrix,
+    this.musicPath,
+    required this.musicStartMs,
+    required this.musicVolume,
+    required this.originalVolume,
   });
 
-  List<String> inputPaths;
+  List<TimelineSegment> segments;
   String outputPath;
   int width;
   int height;
-  String? overlayPngPath;
+  TimelineFit fit;
+
+  /// Marca d'água: PNGs do tamanho do quadro final, por cima de tudo nos
+  /// trechos com `watermark`. Com mais de um, revezam a cada
+  /// [watermarkIntervalMs] do vídeo final (o @ que troca de lugar, como no
+  /// TikTok), contando do começo do vídeo e não de cada trecho.
+  List<String>? watermarkPngPaths;
+  int watermarkIntervalMs;
+
+  /// Filtro de cor dos trechos de vídeo (não das imagens paradas, selos nem
+  /// marca): a mesma matriz 4x5 do `ColorFilter.matrix` do Flutter, linha a
+  /// linha (R, G, B, A), com o deslocamento na 5ª coluna em 0..255. Assim a
+  /// prévia no app e o vídeo final usam exatamente a mesma conta.
+  List<double>? colorMatrix;
+
+  /// Música de fundo (m4a/mp3/aac), tocada a partir de [musicStartMs] por todo
+  /// o vídeo, saindo em fade no fim.
+  String? musicPath;
+  int musicStartMs;
+
+  /// 0..1. Com música, o som da quadra costuma ficar baixo ou mudo.
+  double musicVolume;
+  double originalVolume;
 }
 
 class ExportedClip {
@@ -162,6 +253,21 @@ class ExportedClip {
 
   String path;
   int durationMs;
+}
+
+/// Um quadro exato do vídeo, para congelar a imagem (a transição de giro do
+/// app). Sem tolerância: é o quadro de [timeMs], não o quadro-chave mais perto.
+class FrameRequest {
+  FrameRequest({required this.inputPath, required this.timeMs, required this.outputPath, required this.maxSide});
+
+  String inputPath;
+  int timeMs;
+
+  /// JPEG, já na orientação de exibição (rotação do arquivo aplicada).
+  String outputPath;
+
+  /// Maior lado da imagem, em pixels; 0 = tamanho original.
+  int maxSide;
 }
 
 @HostApi()
@@ -184,11 +290,15 @@ abstract class HighlightCameraHostApi {
   @async
   ExportedClip export(ExportRequest request);
 
-  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
+  /// Monta vários trechos (de um ou mais arquivos) num vídeo só.
   @async
-  ExportedClip exportReplay(ReplayRequest request);
+  ExportedClip exportTimeline(TimelineRequest request);
 
   /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
+  /// Grava o quadro pedido e devolve o caminho do arquivo.
+  @async
+  String frameAt(FrameRequest request);
+
   @async
   void saveToGallery(String path, String album);
 

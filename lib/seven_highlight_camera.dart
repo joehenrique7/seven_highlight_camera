@@ -5,4 +5,11 @@ library;
 export 'src/highlight_camera_controller.dart';
 export 'src/highlight_camera_preview.dart';
 export 'src/highlight_editor.dart';
-export 'src/messages.g.dart' show CameraLens, CaptureOrientation, CameraSession, CapturedClip, ExportedClip;
+export 'src/messages.g.dart' show
+        CameraLens,
+        CaptureOrientation,
+        CameraSession,
+        CapturedClip,
+        ExportedClip,
+        TimelineFit,
+        TimelineSegment;

@@ -121,6 +121,14 @@ enum CaptureOrientation {
   landscapeRight;
 }
 
+/// Como um trecho ocupa o quadro final quando a proporção não bate.
+/// [fit] encaixa inteiro (faixa preta onde sobrar); [fill] preenche e corta as
+/// bordas pelo centro (deitado → Story 9:16, por exemplo).
+enum TimelineFit {
+  fit,
+  fill;
+}
+
 /// O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
 /// próximo e devolve o que de fato ficou em [CameraSession].
 class CameraConfig {
@@ -491,62 +499,104 @@ class ExportRequest {
   }
 }
 
-/// Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
-/// com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
-/// por cima do vídeo inteiro.
-class ReplayRequest {
-  ReplayRequest({
-    required this.inputPaths,
-    required this.outputPath,
-    required this.width,
-    required this.height,
+/// Um pedaço da linha do tempo: um trecho de um arquivo, numa velocidade.
+class TimelineSegment {
+  TimelineSegment({
+    required this.inputPath,
+    required this.still,
+    required this.watermark,
+    required this.startMs,
+    required this.endMs,
+    required this.speed,
     this.overlayPngPath,
+    this.fadeInMs,
+    this.fadeOutMs,
+    this.fadeWhite,
+    this.zoomInMs,
   });
 
-  List<String> inputPaths;
+  /// Vídeo; ou, com [still], uma imagem (PNG) do tamanho do quadro final.
+  String inputPath;
 
-  String outputPath;
+  /// [inputPath] é uma imagem parada, mostrada por `endMs - startMs` (o cartão
+  /// de encerramento, por exemplo). Precisa vir depois de um trecho de vídeo.
+  bool still;
 
-  int width;
+  /// Desenha a marca d'água da [TimelineRequest] neste trecho. Desligado no
+  /// cartão de encerramento, que já é a marca.
+  bool watermark;
 
-  int height;
+  /// Trecho no tempo do arquivo de entrada.
+  int startMs;
 
+  int endMs;
+
+  /// 1.0 = normal; 0.5 = câmera lenta. Limitado a [0.1, 1.0].
+  double speed;
+
+  /// PNG do tamanho do quadro final, por cima só deste trecho (selo "REPLAY",
+  /// nome da câmera...). Transparente onde não desenha.
   String? overlayPngPath;
+
+  /// O trecho entra saindo do preto (ou do branco, com [fadeWhite]) nesse tempo.
+  int? fadeInMs;
+
+  /// O trecho sai indo para o preto (ou para o branco) nesse tempo, no fim.
+  int? fadeOutMs;
+
+  /// O fade vai para o branco (clarão) em vez do preto.
+  bool? fadeWhite;
+
+  /// O trecho entra com zoom (ampliado, voltando ao normal) nesse tempo.
+  /// Não muda selos nem marca d'água, só o quadro.
+  int? zoomInMs;
 
   List<Object?> _toList() {
     return <Object?>[
-      inputPaths,
-      outputPath,
-      width,
-      height,
+      inputPath,
+      still,
+      watermark,
+      startMs,
+      endMs,
+      speed,
       overlayPngPath,
+      fadeInMs,
+      fadeOutMs,
+      fadeWhite,
+      zoomInMs,
     ];
   }
 
   Object encode() {
     return _toList();  }
 
-  static ReplayRequest decode(Object result) {
+  static TimelineSegment decode(Object result) {
     result as List<Object?>;
-    return ReplayRequest(
-      inputPaths: (result[0]! as List<Object?>).cast<String>(),
-      outputPath: result[1]! as String,
-      width: result[2]! as int,
-      height: result[3]! as int,
-      overlayPngPath: result[4] as String?,
+    return TimelineSegment(
+      inputPath: result[0]! as String,
+      still: result[1]! as bool,
+      watermark: result[2]! as bool,
+      startMs: result[3]! as int,
+      endMs: result[4]! as int,
+      speed: result[5]! as double,
+      overlayPngPath: result[6] as String?,
+      fadeInMs: result[7] as int?,
+      fadeOutMs: result[8] as int?,
+      fadeWhite: result[9] as bool?,
+      zoomInMs: result[10] as int?,
     );
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! ReplayRequest || other.runtimeType != runtimeType) {
+    if (other is! TimelineSegment || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(inputPaths, other.inputPaths) && _deepEquals(outputPath, other.outputPath) && _deepEquals(width, other.width) && _deepEquals(height, other.height) && _deepEquals(overlayPngPath, other.overlayPngPath);
+    return _deepEquals(inputPath, other.inputPath) && _deepEquals(still, other.still) && _deepEquals(watermark, other.watermark) && _deepEquals(startMs, other.startMs) && _deepEquals(endMs, other.endMs) && _deepEquals(speed, other.speed) && _deepEquals(overlayPngPath, other.overlayPngPath) && _deepEquals(fadeInMs, other.fadeInMs) && _deepEquals(fadeOutMs, other.fadeOutMs) && _deepEquals(fadeWhite, other.fadeWhite) && _deepEquals(zoomInMs, other.zoomInMs);
   }
 
   @override
@@ -555,7 +605,122 @@ class ReplayRequest {
 
   @override
   String toString() {
-    return 'ReplayRequest(inputPaths: $inputPaths, outputPath: $outputPath, width: $width, height: $height, overlayPngPath: $overlayPngPath)';
+    return 'TimelineSegment(inputPath: $inputPath, still: $still, watermark: $watermark, startMs: $startMs, endMs: $endMs, speed: $speed, overlayPngPath: $overlayPngPath, fadeInMs: $fadeInMs, fadeOutMs: $fadeOutMs, fadeWhite: $fadeWhite, zoomInMs: $zoomInMs)';
+  }
+}
+
+/// Montagem genérica: os trechos um depois do outro, cada um encaixado ou
+/// recortado no quadro [width]x[height], com a marca d'água por cima de tudo.
+/// O desenho da montagem (que trecho, de qual ângulo, em que velocidade) é
+/// decidido no Dart; o nativo só executa.
+class TimelineRequest {
+  TimelineRequest({
+    required this.segments,
+    required this.outputPath,
+    required this.width,
+    required this.height,
+    required this.fit,
+    this.watermarkPngPaths,
+    required this.watermarkIntervalMs,
+    this.colorMatrix,
+    this.musicPath,
+    required this.musicStartMs,
+    required this.musicVolume,
+    required this.originalVolume,
+  });
+
+  List<TimelineSegment> segments;
+
+  String outputPath;
+
+  int width;
+
+  int height;
+
+  TimelineFit fit;
+
+  /// Marca d'água: PNGs do tamanho do quadro final, por cima de tudo nos
+  /// trechos com `watermark`. Com mais de um, revezam a cada
+  /// [watermarkIntervalMs] do vídeo final (o @ que troca de lugar, como no
+  /// TikTok), contando do começo do vídeo e não de cada trecho.
+  List<String>? watermarkPngPaths;
+
+  int watermarkIntervalMs;
+
+  /// Filtro de cor dos trechos de vídeo (não das imagens paradas, selos nem
+  /// marca): a mesma matriz 4x5 do `ColorFilter.matrix` do Flutter, linha a
+  /// linha (R, G, B, A), com o deslocamento na 5ª coluna em 0..255. Assim a
+  /// prévia no app e o vídeo final usam exatamente a mesma conta.
+  List<double>? colorMatrix;
+
+  /// Música de fundo (m4a/mp3/aac), tocada a partir de [musicStartMs] por todo
+  /// o vídeo, saindo em fade no fim.
+  String? musicPath;
+
+  int musicStartMs;
+
+  /// 0..1. Com música, o som da quadra costuma ficar baixo ou mudo.
+  double musicVolume;
+
+  double originalVolume;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      segments,
+      outputPath,
+      width,
+      height,
+      fit,
+      watermarkPngPaths,
+      watermarkIntervalMs,
+      colorMatrix,
+      musicPath,
+      musicStartMs,
+      musicVolume,
+      originalVolume,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static TimelineRequest decode(Object result) {
+    result as List<Object?>;
+    return TimelineRequest(
+      segments: (result[0]! as List<Object?>).cast<TimelineSegment>(),
+      outputPath: result[1]! as String,
+      width: result[2]! as int,
+      height: result[3]! as int,
+      fit: result[4]! as TimelineFit,
+      watermarkPngPaths: (result[5] as List<Object?>?)?.cast<String>(),
+      watermarkIntervalMs: result[6]! as int,
+      colorMatrix: (result[7] as List<Object?>?)?.cast<double>(),
+      musicPath: result[8] as String?,
+      musicStartMs: result[9]! as int,
+      musicVolume: result[10]! as double,
+      originalVolume: result[11]! as double,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! TimelineRequest || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(segments, other.segments) && _deepEquals(outputPath, other.outputPath) && _deepEquals(width, other.width) && _deepEquals(height, other.height) && _deepEquals(fit, other.fit) && _deepEquals(watermarkPngPaths, other.watermarkPngPaths) && _deepEquals(watermarkIntervalMs, other.watermarkIntervalMs) && _deepEquals(colorMatrix, other.colorMatrix) && _deepEquals(musicPath, other.musicPath) && _deepEquals(musicStartMs, other.musicStartMs) && _deepEquals(musicVolume, other.musicVolume) && _deepEquals(originalVolume, other.originalVolume);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'TimelineRequest(segments: $segments, outputPath: $outputPath, width: $width, height: $height, fit: $fit, watermarkPngPaths: $watermarkPngPaths, watermarkIntervalMs: $watermarkIntervalMs, colorMatrix: $colorMatrix, musicPath: $musicPath, musicStartMs: $musicStartMs, musicVolume: $musicVolume, originalVolume: $originalVolume)';
   }
 }
 
@@ -609,6 +774,70 @@ class ExportedClip {
   }
 }
 
+/// Um quadro exato do vídeo, para congelar a imagem (a transição de giro do
+/// app). Sem tolerância: é o quadro de [timeMs], não o quadro-chave mais perto.
+class FrameRequest {
+  FrameRequest({
+    required this.inputPath,
+    required this.timeMs,
+    required this.outputPath,
+    required this.maxSide,
+  });
+
+  String inputPath;
+
+  int timeMs;
+
+  /// JPEG, já na orientação de exibição (rotação do arquivo aplicada).
+  String outputPath;
+
+  /// Maior lado da imagem, em pixels; 0 = tamanho original.
+  int maxSide;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      inputPath,
+      timeMs,
+      outputPath,
+      maxSide,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static FrameRequest decode(Object result) {
+    result as List<Object?>;
+    return FrameRequest(
+      inputPath: result[0]! as String,
+      timeMs: result[1]! as int,
+      outputPath: result[2]! as String,
+      maxSide: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FrameRequest || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(inputPath, other.inputPath) && _deepEquals(timeMs, other.timeMs) && _deepEquals(outputPath, other.outputPath) && _deepEquals(maxSide, other.maxSide);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FrameRequest(inputPath: $inputPath, timeMs: $timeMs, outputPath: $outputPath, maxSide: $maxSide)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -623,26 +852,35 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is CaptureOrientation) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    }    else if (value is CameraConfig) {
+    }    else if (value is TimelineFit) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    }    else if (value is CameraSession) {
+      writeValue(buffer, value.index);
+    }    else if (value is CameraConfig) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    }    else if (value is CaptureRequest) {
+    }    else if (value is CameraSession) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    }    else if (value is CapturedClip) {
+    }    else if (value is CaptureRequest) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    }    else if (value is ExportRequest) {
+    }    else if (value is CapturedClip) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is ReplayRequest) {
+    }    else if (value is ExportRequest) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is ExportedClip) {
+    }    else if (value is TimelineSegment) {
       buffer.putUint8(137);
+      writeValue(buffer, value.encode());
+    }    else if (value is TimelineRequest) {
+      buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    }    else if (value is ExportedClip) {
+      buffer.putUint8(139);
+      writeValue(buffer, value.encode());
+    }    else if (value is FrameRequest) {
+      buffer.putUint8(140);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -659,19 +897,26 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : CaptureOrientation.values[value];
       case 131:
-        return CameraConfig.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : TimelineFit.values[value];
       case 132:
-        return CameraSession.decode(readValue(buffer)!);
+        return CameraConfig.decode(readValue(buffer)!);
       case 133:
-        return CaptureRequest.decode(readValue(buffer)!);
+        return CameraSession.decode(readValue(buffer)!);
       case 134:
-        return CapturedClip.decode(readValue(buffer)!);
+        return CaptureRequest.decode(readValue(buffer)!);
       case 135:
-        return ExportRequest.decode(readValue(buffer)!);
+        return CapturedClip.decode(readValue(buffer)!);
       case 136:
-        return ReplayRequest.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 137:
+        return TimelineSegment.decode(readValue(buffer)!);
+      case 138:
+        return TimelineRequest.decode(readValue(buffer)!);
+      case 139:
         return ExportedClip.decode(readValue(buffer)!);
+      case 140:
+        return FrameRequest.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -803,9 +1048,9 @@ class HighlightCameraHostApi {
     return pigeonVar_replyValue! as ExportedClip;
   }
 
-  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro.
-  Future<ExportedClip> exportReplay(ReplayRequest request) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportReplay$pigeonVar_messageChannelSuffix';
+  /// Monta vários trechos (de um ou mais arquivos) num vídeo só.
+  Future<ExportedClip> exportTimeline(TimelineRequest request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportTimeline$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -823,6 +1068,25 @@ class HighlightCameraHostApi {
   }
 
   /// Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
+  /// Grava o quadro pedido e devolve o caminho do arquivo.
+  Future<String> frameAt(FrameRequest request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.frameAt$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[request]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
   Future<void> saveToGallery(String path, String album) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.saveToGallery$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

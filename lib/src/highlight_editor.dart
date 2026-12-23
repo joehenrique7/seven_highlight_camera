@@ -40,27 +40,67 @@ class HighlightEditor {
     }
   }
 
-  /// Junta vários ângulos do mesmo lance num vídeo só, um depois do outro,
-  /// cada um encaixado (sem cortar) no quadro [width]x[height].
-  static Future<ExportedClip> exportReplay({
-    required List<String> inputPaths,
+  /// Monta [segments] (de um ou mais arquivos) num vídeo só, um depois do
+  /// outro, no quadro [width]x[height]: encaixados ([TimelineFit.fit]) ou
+  /// recortados pelo centro ([TimelineFit.fill]). [watermarkPngPaths] são
+  /// PNGs do tamanho do quadro, por cima de tudo nos trechos com `watermark`:
+  /// com mais de um, revezam a cada [watermarkInterval] do vídeo final. O
+  /// `overlayPngPath` de cada trecho, também do tamanho do quadro, só durante ele.
+  ///
+  /// [colorMatrix]: a matriz 4x5 do `ColorFilter.matrix` (filtro nos trechos
+  /// de vídeo). [musicPath]: música de fundo a partir de [musicStart], com
+  /// fade no fim; [musicVolume] e [originalVolume] de 0 a 1.
+  static Future<ExportedClip> exportTimeline({
+    required List<TimelineSegment> segments,
     required String outputPath,
     required int width,
     required int height,
-    String? overlayPngPath,
+    TimelineFit fit = TimelineFit.fit,
+    List<String>? watermarkPngPaths,
+    Duration watermarkInterval = const Duration(seconds: 3),
+    List<double>? colorMatrix,
+    String? musicPath,
+    Duration musicStart = Duration.zero,
+    double musicVolume = 1,
+    double originalVolume = 1,
   }) async {
     try {
-      return await _host.exportReplay(
-        ReplayRequest(
-          inputPaths: inputPaths,
+      return await _host.exportTimeline(
+        TimelineRequest(
+          segments: segments,
           outputPath: outputPath,
-          width: width,
-          height: height,
-          overlayPngPath: overlayPngPath,
+          // Encoders exigem lados pares.
+          width: width ~/ 2 * 2,
+          height: height ~/ 2 * 2,
+          fit: fit,
+          watermarkPngPaths: watermarkPngPaths,
+          watermarkIntervalMs: watermarkInterval.inMilliseconds,
+          colorMatrix: colorMatrix,
+          musicPath: musicPath,
+          musicStartMs: musicStart.inMilliseconds,
+          musicVolume: musicVolume,
+          originalVolume: originalVolume,
         ),
       );
     } on PlatformException catch (e) {
-      throw HighlightCameraException(e.code, e.message ?? 'Não foi possível gerar o replay.');
+      throw HighlightCameraException(e.code, e.message ?? 'Não foi possível montar o vídeo.');
+    }
+  }
+
+  /// Grava em [outputPath] (JPEG) o quadro **exato** de [time] em [inputPath],
+  /// na orientação de exibição. [maxSide] limita o maior lado (0 = original).
+  static Future<String> frameAt({
+    required String inputPath,
+    required Duration time,
+    required String outputPath,
+    int maxSide = 0,
+  }) async {
+    try {
+      return await _host.frameAt(
+        FrameRequest(inputPath: inputPath, timeMs: time.inMilliseconds, outputPath: outputPath, maxSide: maxSide),
+      );
+    } on PlatformException catch (e) {
+      throw HighlightCameraException(e.code, e.message ?? 'Não foi possível ler o quadro do vídeo.');
     }
   }
 

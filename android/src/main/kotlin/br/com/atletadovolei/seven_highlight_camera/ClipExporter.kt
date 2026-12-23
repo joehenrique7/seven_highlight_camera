@@ -1,11 +1,13 @@
 package br.com.atletadovolei.seven_highlight_camera
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.effect.BitmapOverlay
@@ -74,31 +76,140 @@ internal class ClipExporter(private val context: Context) {
     }
 
     /**
-     * Replay multiângulo: os clipes em sequência, cada um encaixado no quadro
-     * final sem cortar (Presentation com LAYOUT_SCALE_TO_FIT) — vertical e
-     * deitado podem se misturar. A marca d'água vale para a sequência inteira.
+     * Montagem: trechos de um ou mais arquivos em sequência, cada um com a sua
+     * velocidade, encaixados ([TimelineFit.FIT]) ou recortados pelo centro
+     * ([TimelineFit.FILL]) no quadro final — vertical e deitado podem se
+     * misturar. O selo de cada trecho entra depois do enquadramento (o PNG já
+     * vem no tamanho do quadro final); a marca d'água vale para a sequência inteira.
      */
-    suspend fun exportReplay(request: ReplayRequest): ExportedClip {
-        val presentation = Presentation.createForWidthAndHeight(
-            request.width.toInt(),
-            request.height.toInt(),
-            Presentation.LAYOUT_SCALE_TO_FIT,
-        )
-        val items = request.inputPaths.map { path ->
-            EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(path))))
-                .setEffects(Effects(ImmutableList.of(), ImmutableList.of<Effect>(presentation)))
-                .build()
+    suspend fun exportTimeline(request: TimelineRequest): ExportedClip {
+        if (request.segments.isEmpty()) throw FlutterError("export_failed", "Nada para montar.")
+        val layout = if (request.fit == TimelineFit.FILL) {
+            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+        } else {
+            Presentation.LAYOUT_SCALE_TO_FIT
         }
-        if (items.isEmpty()) throw FlutterError("export_failed", "Nenhum ângulo para juntar.")
+        val presentation = Presentation.createForWidthAndHeight(request.width.toInt(), request.height.toInt(), layout)
+        // O mesmo selo (REPLAY) e a marca d'água se repetem: decodifica uma vez
+        // por arquivo. O overlay em si é um por trecho (cada trecho libera a
+        // textura do seu), e por trecho a marca pode ficar de fora (cartão final).
+        val bitmaps = mutableMapOf<String, Bitmap?>()
+        fun bitmapOf(path: String) = bitmaps.getOrPut(path) { BitmapFactory.decodeFile(path) }
+        val originalVolume = request.originalVolume.toFloat().coerceIn(0f, 1f)
+        val watermarks = request.watermarkPngPaths.orEmpty().mapNotNull(::bitmapOf)
+        // Onde cada trecho começa no vídeo final: a marca reveza no relógio do vídeo, não do trecho.
+        var cursorMs = 0L
 
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(items).build())
-            // Um ângulo sem áudio (microfone negado) não pode quebrar a sequência.
-            .experimentalSetForceAudioTrack(true)
-            .apply { overlayEffect(request.overlayPngPath)?.let { setEffects(Effects(ImmutableList.of(), ImmutableList.of<Effect>(it))) } }
-            .build()
+        val items = request.segments.map { segment ->
+            val segmentStartMs = cursorMs
+            cursorMs += outputLengthMs(segment)
+            // Imagem parada pode ser um quadro só (a animação de giro do app é feita
+            // de imagens de ~33 ms); trecho de vídeo menor que 100 ms é erro de conta.
+            val minMs = if (segment.still) MIN_STILL_MS else 100L
+            if (segment.endMs - segment.startMs < minMs) throw FlutterError("invalid_range", "Trecho inválido na montagem.")
+            val uri = Uri.fromFile(File(segment.inputPath))
+            val audio = mutableListOf<AudioProcessor>()
+            val video = mutableListOf<Effect>()
+            val builder = if (segment.still) {
+                // Imagem parada pelo tempo do trecho; o áudio forçado da composição vira silêncio.
+                val image = MediaItem.Builder()
+                    .setUri(uri)
+                    .setMimeType(MimeTypes.IMAGE_PNG)
+                    .setImageDurationMs(segment.endMs - segment.startMs)
+                    .build()
+                EditedMediaItem.Builder(image).setFrameRate(STILL_FPS)
+            } else {
+                val clip = MediaItem.Builder()
+                    .setUri(uri)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(segment.startMs)
+                            .setEndPositionMs(segment.endMs)
+                            .build(),
+                    )
+                    .build()
+                val speed = segment.speed.toFloat().coerceIn(0.1f, 1f)
+                if (speed != 1f) {
+                    audio += SonicAudioProcessor().apply { setSpeed(speed) }
+                    video += SpeedChangeEffect(speed)
+                }
+                if (originalVolume < 1f) audio += volumeProcessor(originalVolume)
+                EditedMediaItem.Builder(clip)
+            }
+            video += presentation
+            segment.zoomInMs?.takeIf { it > 0 }?.let { video += ZoomInEffect(it * 1000) }
+            // O filtro vale para o lance, não para o cartão nem para selos e marca (que vêm depois).
+            if (!segment.still) request.colorMatrix?.let { video += ColorMatrixEffect(it) }
+            // A transição escurece (ou clareia) o quadro, não o selo nem a marca.
+            val fadeIn = segment.fadeInMs ?: 0
+            val fadeOut = segment.fadeOutMs ?: 0
+            if (fadeIn > 0 || fadeOut > 0) {
+                video += FadeEffect(
+                    fadeInUs = fadeIn * 1000,
+                    fadeOutUs = fadeOut * 1000,
+                    lengthUs = outputLengthMs(segment) * 1000,
+                    white = segment.fadeWhite == true,
+                )
+            }
+            segment.overlayPngPath?.let(::bitmapOf)?.let { video += fullFrameOverlay(it) }
+            if (segment.watermark && watermarks.isNotEmpty()) {
+                video += OverlayEffect(
+                    ImmutableList.of<TextureOverlay>(
+                        RotatingWatermark(watermarks, request.watermarkIntervalMs * 1000, segmentStartMs * 1000),
+                    ),
+                )
+            }
+            builder.setEffects(Effects(ImmutableList.copyOf(audio), ImmutableList.copyOf(video))).build()
+        }
+
+        val totalMs = request.segments.sumOf(::outputLengthMs)
+        val sequences = mutableListOf(
+            EditedMediaItemSequence.Builder(items)
+                // Um ângulo sem áudio (microfone negado) ou uma imagem não podem quebrar a sequência.
+                .experimentalSetForceAudioTrack(true)
+                .build(),
+        )
+        musicSequence(request, totalMs)?.let { sequences += it }
+        val composition = Composition.Builder(sequences).build()
 
         val result = run(composition, request.outputPath)
-        return ExportedClip(path = request.outputPath, durationMs = if (result.durationMs != C.TIME_UNSET) result.durationMs else 0L)
+        return ExportedClip(path = request.outputPath, durationMs = if (result.durationMs != C.TIME_UNSET) result.durationMs else totalMs)
+    }
+
+    /**
+     * A música numa segunda sequência, só áudio: o Transformer mistura as duas.
+     * Cortada no tamanho do vídeo, a partir de [TimelineRequest.musicStartMs],
+     * com o volume pedido e fade nos últimos [MUSIC_FADE_MS].
+     */
+    private fun musicSequence(request: TimelineRequest, totalMs: Long): EditedMediaItemSequence? {
+        val path = request.musicPath ?: return null
+        val volume = request.musicVolume.toFloat().coerceIn(0f, 1f)
+        if (volume == 0f) return null
+        val music = MediaItem.Builder()
+            .setUri(Uri.fromFile(File(path)))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(request.musicStartMs)
+                    .setEndPositionMs(request.musicStartMs + totalMs)
+                    .build(),
+            )
+            .build()
+        val fadeMs = minOf(MUSIC_FADE_MS, totalMs / 2)
+        val processors = buildList<AudioProcessor> {
+            if (volume < 1f) add(volumeProcessor(volume))
+            add(FadeOutAudioProcessor(totalUs = totalMs * 1000, fadeUs = fadeMs * 1000))
+        }
+        val item = EditedMediaItem.Builder(music)
+            .setRemoveVideo(true)
+            .setEffects(Effects(processors, ImmutableList.of()))
+            .build()
+        return EditedMediaItemSequence.Builder(item).build()
+    }
+
+    /** Quanto o trecho dura no vídeo final (o lento estica). */
+    private fun outputLengthMs(segment: TimelineSegment): Long {
+        val length = segment.endMs - segment.startMs
+        return if (segment.still) length else (length / segment.speed.coerceIn(0.1, 1.0)).toLong()
     }
 
     private suspend fun run(composition: Composition, outputPath: String): ExportResult {
@@ -129,7 +240,10 @@ internal class ClipExporter(private val context: Context) {
 
     private fun overlayEffect(pngPath: String?): OverlayEffect? {
         if (pngPath == null) return null
-        val bitmap = BitmapFactory.decodeFile(pngPath) ?: return null
+        return watermarkOverlay(BitmapFactory.decodeFile(pngPath) ?: return null)
+    }
+
+    private fun watermarkOverlay(bitmap: Bitmap): OverlayEffect {
         val settings = StaticOverlaySettings.Builder()
             // Canto inferior direito da marca d'água encostado perto do canto inferior direito do vídeo.
             .setOverlayFrameAnchor(1f, -1f)
@@ -138,7 +252,20 @@ internal class ClipExporter(private val context: Context) {
         return OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings)))
     }
 
+    /** PNG do tamanho do quadro, centralizado: cobre o quadro inteiro. */
+    private fun fullFrameOverlay(bitmap: Bitmap): OverlayEffect {
+        val settings = StaticOverlaySettings.Builder().build()
+        return OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings)))
+    }
+
     companion object {
+        /** Quadros por segundo do trecho de imagem parada. */
+        private const val STILL_FPS = 30
+        private const val MIN_STILL_MS = 30L
+
+        /** A música sai em fade nesse trecho final. */
+        private const val MUSIC_FADE_MS = 1500L
+
         /** (início, fim, velocidade) de cada trecho, no tempo do arquivo de entrada. */
         internal fun segmentsOf(request: ExportRequest): List<Triple<Long, Long, Float>> {
             val start = request.trimStartMs

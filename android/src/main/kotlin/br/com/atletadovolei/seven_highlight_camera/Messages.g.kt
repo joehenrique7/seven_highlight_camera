@@ -234,6 +234,24 @@ enum class CaptureOrientation(val raw: Int) {
 }
 
 /**
+ * Como um trecho ocupa o quadro final quando a proporção não bate.
+ * [fit] encaixa inteiro (faixa preta onde sobrar); [fill] preenche e corta as
+ * bordas pelo centro (deitado → Story 9:16, por exemplo).
+ */
+enum class TimelineFit(val raw: Int) {
+  FIT(0),
+  FILL(1);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): TimelineFit? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+/**
  * O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
  * próximo e devolve o que de fato ficou em [CameraSession].
  *
@@ -551,37 +569,75 @@ data class ExportRequest (
 }
 
 /**
- * Replay multiângulo: os clipes em sequência, cada um encaixado (sem cortar,
- * com faixa preta se preciso) no quadro [width]x[height], com a marca d'água
- * por cima do vídeo inteiro.
+ * Um pedaço da linha do tempo: um trecho de um arquivo, numa velocidade.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
-data class ReplayRequest (
-  val inputPaths: List<String>,
-  val outputPath: String,
-  val width: Long,
-  val height: Long,
-  val overlayPngPath: String? = null
+data class TimelineSegment (
+  /** Vídeo; ou, com [still], uma imagem (PNG) do tamanho do quadro final. */
+  val inputPath: String,
+  /**
+   * [inputPath] é uma imagem parada, mostrada por `endMs - startMs` (o cartão
+   * de encerramento, por exemplo). Precisa vir depois de um trecho de vídeo.
+   */
+  val still: Boolean,
+  /**
+   * Desenha a marca d'água da [TimelineRequest] neste trecho. Desligado no
+   * cartão de encerramento, que já é a marca.
+   */
+  val watermark: Boolean,
+  /** Trecho no tempo do arquivo de entrada. */
+  val startMs: Long,
+  val endMs: Long,
+  /** 1.0 = normal; 0.5 = câmera lenta. Limitado a [0.1, 1.0]. */
+  val speed: Double,
+  /**
+   * PNG do tamanho do quadro final, por cima só deste trecho (selo "REPLAY",
+   * nome da câmera...). Transparente onde não desenha.
+   */
+  val overlayPngPath: String? = null,
+  /** O trecho entra saindo do preto (ou do branco, com [fadeWhite]) nesse tempo. */
+  val fadeInMs: Long? = null,
+  /** O trecho sai indo para o preto (ou para o branco) nesse tempo, no fim. */
+  val fadeOutMs: Long? = null,
+  /** O fade vai para o branco (clarão) em vez do preto. */
+  val fadeWhite: Boolean? = null,
+  /**
+   * O trecho entra com zoom (ampliado, voltando ao normal) nesse tempo.
+   * Não muda selos nem marca d'água, só o quadro.
+   */
+  val zoomInMs: Long? = null
 )
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): ReplayRequest {
-      val inputPaths = pigeonVar_list[0] as List<String>
-      val outputPath = pigeonVar_list[1] as String
-      val width = pigeonVar_list[2] as Long
-      val height = pigeonVar_list[3] as Long
-      val overlayPngPath = pigeonVar_list[4] as String?
-      return ReplayRequest(inputPaths, outputPath, width, height, overlayPngPath)
+    fun fromList(pigeonVar_list: List<Any?>): TimelineSegment {
+      val inputPath = pigeonVar_list[0] as String
+      val still = pigeonVar_list[1] as Boolean
+      val watermark = pigeonVar_list[2] as Boolean
+      val startMs = pigeonVar_list[3] as Long
+      val endMs = pigeonVar_list[4] as Long
+      val speed = pigeonVar_list[5] as Double
+      val overlayPngPath = pigeonVar_list[6] as String?
+      val fadeInMs = pigeonVar_list[7] as Long?
+      val fadeOutMs = pigeonVar_list[8] as Long?
+      val fadeWhite = pigeonVar_list[9] as Boolean?
+      val zoomInMs = pigeonVar_list[10] as Long?
+      return TimelineSegment(inputPath, still, watermark, startMs, endMs, speed, overlayPngPath, fadeInMs, fadeOutMs, fadeWhite, zoomInMs)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      inputPaths,
-      outputPath,
-      width,
-      height,
+      inputPath,
+      still,
+      watermark,
+      startMs,
+      endMs,
+      speed,
       overlayPngPath,
+      fadeInMs,
+      fadeOutMs,
+      fadeWhite,
+      zoomInMs,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -591,21 +647,132 @@ data class ReplayRequest (
     if (this === other) {
       return true
     }
-    val other = other as ReplayRequest
-    return MessagesPigeonUtils.deepEquals(this.inputPaths, other.inputPaths) && MessagesPigeonUtils.deepEquals(this.outputPath, other.outputPath) && MessagesPigeonUtils.deepEquals(this.width, other.width) && MessagesPigeonUtils.deepEquals(this.height, other.height) && MessagesPigeonUtils.deepEquals(this.overlayPngPath, other.overlayPngPath)
+    val other = other as TimelineSegment
+    return MessagesPigeonUtils.deepEquals(this.inputPath, other.inputPath) && MessagesPigeonUtils.deepEquals(this.still, other.still) && MessagesPigeonUtils.deepEquals(this.watermark, other.watermark) && MessagesPigeonUtils.deepEquals(this.startMs, other.startMs) && MessagesPigeonUtils.deepEquals(this.endMs, other.endMs) && MessagesPigeonUtils.deepEquals(this.speed, other.speed) && MessagesPigeonUtils.deepEquals(this.overlayPngPath, other.overlayPngPath) && MessagesPigeonUtils.deepEquals(this.fadeInMs, other.fadeInMs) && MessagesPigeonUtils.deepEquals(this.fadeOutMs, other.fadeOutMs) && MessagesPigeonUtils.deepEquals(this.fadeWhite, other.fadeWhite) && MessagesPigeonUtils.deepEquals(this.zoomInMs, other.zoomInMs)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + MessagesPigeonUtils.deepHash(this.inputPaths)
-    result = 31 * result + MessagesPigeonUtils.deepHash(this.outputPath)
-    result = 31 * result + MessagesPigeonUtils.deepHash(this.width)
-    result = 31 * result + MessagesPigeonUtils.deepHash(this.height)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.inputPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.still)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.watermark)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.startMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.endMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.speed)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.overlayPngPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.fadeInMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.fadeOutMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.fadeWhite)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.zoomInMs)
     return result
   }
   override fun toString(): String {
-    return "ReplayRequest(inputPaths=$inputPaths, outputPath=$outputPath, width=$width, height=$height, overlayPngPath=$overlayPngPath)"
+    return "TimelineSegment(inputPath=$inputPath, still=$still, watermark=$watermark, startMs=$startMs, endMs=$endMs, speed=$speed, overlayPngPath=$overlayPngPath, fadeInMs=$fadeInMs, fadeOutMs=$fadeOutMs, fadeWhite=$fadeWhite, zoomInMs=$zoomInMs)"
+  }
+}
+
+/**
+ * Montagem genérica: os trechos um depois do outro, cada um encaixado ou
+ * recortado no quadro [width]x[height], com a marca d'água por cima de tudo.
+ * O desenho da montagem (que trecho, de qual ângulo, em que velocidade) é
+ * decidido no Dart; o nativo só executa.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class TimelineRequest (
+  val segments: List<TimelineSegment>,
+  val outputPath: String,
+  val width: Long,
+  val height: Long,
+  val fit: TimelineFit,
+  /**
+   * Marca d'água: PNGs do tamanho do quadro final, por cima de tudo nos
+   * trechos com `watermark`. Com mais de um, revezam a cada
+   * [watermarkIntervalMs] do vídeo final (o @ que troca de lugar, como no
+   * TikTok), contando do começo do vídeo e não de cada trecho.
+   */
+  val watermarkPngPaths: List<String>? = null,
+  val watermarkIntervalMs: Long,
+  /**
+   * Filtro de cor dos trechos de vídeo (não das imagens paradas, selos nem
+   * marca): a mesma matriz 4x5 do `ColorFilter.matrix` do Flutter, linha a
+   * linha (R, G, B, A), com o deslocamento na 5ª coluna em 0..255. Assim a
+   * prévia no app e o vídeo final usam exatamente a mesma conta.
+   */
+  val colorMatrix: List<Double>? = null,
+  /**
+   * Música de fundo (m4a/mp3/aac), tocada a partir de [musicStartMs] por todo
+   * o vídeo, saindo em fade no fim.
+   */
+  val musicPath: String? = null,
+  val musicStartMs: Long,
+  /** 0..1. Com música, o som da quadra costuma ficar baixo ou mudo. */
+  val musicVolume: Double,
+  val originalVolume: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TimelineRequest {
+      val segments = pigeonVar_list[0] as List<TimelineSegment>
+      val outputPath = pigeonVar_list[1] as String
+      val width = pigeonVar_list[2] as Long
+      val height = pigeonVar_list[3] as Long
+      val fit = pigeonVar_list[4] as TimelineFit
+      val watermarkPngPaths = pigeonVar_list[5] as List<String>?
+      val watermarkIntervalMs = pigeonVar_list[6] as Long
+      val colorMatrix = pigeonVar_list[7] as List<Double>?
+      val musicPath = pigeonVar_list[8] as String?
+      val musicStartMs = pigeonVar_list[9] as Long
+      val musicVolume = pigeonVar_list[10] as Double
+      val originalVolume = pigeonVar_list[11] as Double
+      return TimelineRequest(segments, outputPath, width, height, fit, watermarkPngPaths, watermarkIntervalMs, colorMatrix, musicPath, musicStartMs, musicVolume, originalVolume)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      segments,
+      outputPath,
+      width,
+      height,
+      fit,
+      watermarkPngPaths,
+      watermarkIntervalMs,
+      colorMatrix,
+      musicPath,
+      musicStartMs,
+      musicVolume,
+      originalVolume,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as TimelineRequest
+    return MessagesPigeonUtils.deepEquals(this.segments, other.segments) && MessagesPigeonUtils.deepEquals(this.outputPath, other.outputPath) && MessagesPigeonUtils.deepEquals(this.width, other.width) && MessagesPigeonUtils.deepEquals(this.height, other.height) && MessagesPigeonUtils.deepEquals(this.fit, other.fit) && MessagesPigeonUtils.deepEquals(this.watermarkPngPaths, other.watermarkPngPaths) && MessagesPigeonUtils.deepEquals(this.watermarkIntervalMs, other.watermarkIntervalMs) && MessagesPigeonUtils.deepEquals(this.colorMatrix, other.colorMatrix) && MessagesPigeonUtils.deepEquals(this.musicPath, other.musicPath) && MessagesPigeonUtils.deepEquals(this.musicStartMs, other.musicStartMs) && MessagesPigeonUtils.deepEquals(this.musicVolume, other.musicVolume) && MessagesPigeonUtils.deepEquals(this.originalVolume, other.originalVolume)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.segments)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.outputPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.width)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.height)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.fit)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.watermarkPngPaths)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.watermarkIntervalMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.colorMatrix)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.musicPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.musicStartMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.musicVolume)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.originalVolume)
+    return result
+  }
+  override fun toString(): String {
+    return "TimelineRequest(segments=$segments, outputPath=$outputPath, width=$width, height=$height, fit=$fit, watermarkPngPaths=$watermarkPngPaths, watermarkIntervalMs=$watermarkIntervalMs, colorMatrix=$colorMatrix, musicPath=$musicPath, musicStartMs=$musicStartMs, musicVolume=$musicVolume, originalVolume=$originalVolume)"
   }
 }
 
@@ -649,6 +816,62 @@ data class ExportedClip (
     return "ExportedClip(path=$path, durationMs=$durationMs)"
   }
 }
+
+/**
+ * Um quadro exato do vídeo, para congelar a imagem (a transição de giro do
+ * app). Sem tolerância: é o quadro de [timeMs], não o quadro-chave mais perto.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class FrameRequest (
+  val inputPath: String,
+  val timeMs: Long,
+  /** JPEG, já na orientação de exibição (rotação do arquivo aplicada). */
+  val outputPath: String,
+  /** Maior lado da imagem, em pixels; 0 = tamanho original. */
+  val maxSide: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FrameRequest {
+      val inputPath = pigeonVar_list[0] as String
+      val timeMs = pigeonVar_list[1] as Long
+      val outputPath = pigeonVar_list[2] as String
+      val maxSide = pigeonVar_list[3] as Long
+      return FrameRequest(inputPath, timeMs, outputPath, maxSide)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      inputPath,
+      timeMs,
+      outputPath,
+      maxSide,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as FrameRequest
+    return MessagesPigeonUtils.deepEquals(this.inputPath, other.inputPath) && MessagesPigeonUtils.deepEquals(this.timeMs, other.timeMs) && MessagesPigeonUtils.deepEquals(this.outputPath, other.outputPath) && MessagesPigeonUtils.deepEquals(this.maxSide, other.maxSide)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.inputPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.timeMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.outputPath)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.maxSide)
+    return result
+  }
+  override fun toString(): String {
+    return "FrameRequest(inputPath=$inputPath, timeMs=$timeMs, outputPath=$outputPath, maxSide=$maxSide)"
+  }
+}
 private open class MessagesPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -663,38 +886,53 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         }
       }
       131.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          CameraConfig.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          TimelineFit.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CameraSession.fromList(it)
+          CameraConfig.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CaptureRequest.fromList(it)
+          CameraSession.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CapturedClip.fromList(it)
+          CaptureRequest.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportRequest.fromList(it)
+          CapturedClip.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ReplayRequest.fromList(it)
+          ExportRequest.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          TimelineSegment.fromList(it)
+        }
+      }
+      138.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          TimelineRequest.fromList(it)
+        }
+      }
+      139.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           ExportedClip.fromList(it)
+        }
+      }
+      140.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          FrameRequest.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -710,32 +948,44 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is CameraConfig -> {
+      is TimelineFit -> {
         stream.write(131)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is CameraSession -> {
+      is CameraConfig -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is CaptureRequest -> {
+      is CameraSession -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is CapturedClip -> {
+      is CaptureRequest -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is ExportRequest -> {
+      is CapturedClip -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ReplayRequest -> {
+      is ExportRequest -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is ExportedClip -> {
+      is TimelineSegment -> {
         stream.write(137)
+        writeValue(stream, value.toList())
+      }
+      is TimelineRequest -> {
+        stream.write(138)
+        writeValue(stream, value.toList())
+      }
+      is ExportedClip -> {
+        stream.write(139)
+        writeValue(stream, value.toList())
+      }
+      is FrameRequest -> {
+        stream.write(140)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -754,9 +1004,13 @@ interface HighlightCameraHostApi {
   fun bufferedMs(): Long
   suspend fun capture(request: CaptureRequest): CapturedClip
   suspend fun export(request: ExportRequest): ExportedClip
-  /** Junta vários ângulos do mesmo lance num vídeo só, um depois do outro. */
-  suspend fun exportReplay(request: ReplayRequest): ExportedClip
-  /** Salva o vídeo na galeria, no álbum [album] quando a plataforma permite. */
+  /** Monta vários trechos (de um ou mais arquivos) num vídeo só. */
+  suspend fun exportTimeline(request: TimelineRequest): ExportedClip
+  /**
+   * Salva o vídeo na galeria, no álbum [album] quando a plataforma permite.
+   * Grava o quadro pedido e devolve o caminho do arquivo.
+   */
+  suspend fun frameAt(request: FrameRequest): String
   suspend fun saveToGallery(path: String, album: String)
   /**
    * Botões físicos como gatilho (volume, controle Bluetooth de selfie).
@@ -888,14 +1142,33 @@ interface HighlightCameraHostApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportReplay$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.exportTimeline$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val requestArg = args[0] as ReplayRequest
+            val requestArg = args[0] as TimelineRequest
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.exportReplay(requestArg))
+                listOf(api.exportTimeline(requestArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.frameAt$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as FrameRequest
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.frameAt(requestArg))
               } catch (exception: Throwable) {
                 MessagesPigeonUtils.wrapError(exception)
               }

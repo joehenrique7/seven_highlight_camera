@@ -78,8 +78,10 @@ class SevenHighlightCameraPlugin : FlutterPlugin, ActivityAware, HighlightCamera
     override suspend fun export(request: ExportRequest): ExportedClip =
         (exporter ?: throw FlutterError("detached", "Plugin desconectado.")).export(request)
 
-    override suspend fun exportReplay(request: ReplayRequest): ExportedClip =
-        (exporter ?: throw FlutterError("detached", "Plugin desconectado.")).exportReplay(request)
+    override suspend fun exportTimeline(request: TimelineRequest): ExportedClip =
+        (exporter ?: throw FlutterError("detached", "Plugin desconectado.")).exportTimeline(request)
+
+    override suspend fun frameAt(request: FrameRequest): String = FrameGrabber.frame(request)
 
     override suspend fun saveToGallery(path: String, album: String) =
         GallerySaver.save(context ?: throw FlutterError("detached", "Plugin desconectado."), path, album)
