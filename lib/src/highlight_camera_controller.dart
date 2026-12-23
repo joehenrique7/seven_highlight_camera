@@ -35,6 +35,17 @@ class HighlightCameraController extends ChangeNotifier implements HighlightCamer
   VoidCallback? onTrigger;
   bool _hardwareTrigger = false;
 
+  /// Pedido do Apple Watch (lance, duração, pausa). Devolve se foi aceito: o
+  /// relógio vibra de sucesso ou de recusa. Sem handler, tudo é recusado.
+  bool Function(WatchAction action)? watchActionHandler;
+  bool _watchLink = false;
+
+  /// O app do relógio está aberto e conversando com este iPhone.
+  bool _watchReachable = false;
+  bool get watchReachable => _watchReachable;
+
+  bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
+
   Future<void> open({
     CameraLens lens = CameraLens.back,
     CaptureOrientation orientation = CaptureOrientation.landscape,
@@ -134,6 +145,23 @@ class HighlightCameraController extends ChangeNotifier implements HighlightCamer
     }
   }
 
+  /// Liga o app do Apple Watch como controle (só iOS; no Android não faz nada).
+  Future<void> setWatchLinkEnabled(bool enabled) async {
+    if (_watchLink == enabled || !_isIos) return;
+    _watchLink = enabled;
+    if (!enabled && _watchReachable) {
+      _watchReachable = false;
+      _notify();
+    }
+    await _host.setWatchLinkEnabled(enabled);
+  }
+
+  /// Manda ao relógio o que ele mostra. Ignorado com a conversa desligada.
+  Future<void> updateWatchState(WatchState state) async {
+    if (!_watchLink) return;
+    await _host.updateWatchState(state);
+  }
+
   bool _handleKey(KeyEvent event) {
     final isVolume =
         event.logicalKey == LogicalKeyboardKey.audioVolumeUp || event.logicalKey == LogicalKeyboardKey.audioVolumeDown;
@@ -148,6 +176,16 @@ class HighlightCameraController extends ChangeNotifier implements HighlightCamer
   void onHardwareTrigger() => onTrigger?.call();
 
   @override
+  bool onWatchAction(WatchAction action) => watchActionHandler?.call(action) ?? false;
+
+  @override
+  void onWatchReachability(bool reachable) {
+    if (_watchReachable == reachable) return;
+    _watchReachable = reachable;
+    _notify();
+  }
+
+  @override
   void onError(String code, String message) {
     _error = HighlightCameraException(code, message);
     _notify();
@@ -160,6 +198,7 @@ class HighlightCameraController extends ChangeNotifier implements HighlightCamer
       HardwareKeyboard.instance.removeHandler(_handleKey);
       if (defaultTargetPlatform != TargetPlatform.android) _host.setHardwareTriggerEnabled(false);
     }
+    if (_watchLink) _host.setWatchLinkEnabled(false);
     HighlightCameraEventsApi.setUp(null);
     if (_session != null) {
       _session = null;

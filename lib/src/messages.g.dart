@@ -129,6 +129,13 @@ enum TimelineFit {
   fill;
 }
 
+/// O que o Apple Watch pediu. Valor novo entra no fim: o índice vai pela ponte.
+enum WatchActionKind {
+  capture,
+  setBufferSeconds,
+  togglePause;
+}
+
 /// O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
 /// próximo e devolve o que de fato ficou em [CameraSession].
 class CameraConfig {
@@ -838,6 +845,164 @@ class FrameRequest {
   }
 }
 
+/// Pedido vindo do relógio. [epochMs] é o instante do toque no relógio do
+/// Watch (capture); [seconds], a duração escolhida (setBufferSeconds).
+class WatchAction {
+  WatchAction({
+    required this.kind,
+    this.epochMs,
+    this.seconds,
+  });
+
+  WatchActionKind kind;
+
+  int? epochMs;
+
+  int? seconds;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      kind,
+      epochMs,
+      seconds,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WatchAction decode(Object result) {
+    result as List<Object?>;
+    return WatchAction(
+      kind: result[0]! as WatchActionKind,
+      epochMs: result[1] as int?,
+      seconds: result[2] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WatchAction || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) && _deepEquals(epochMs, other.epochMs) && _deepEquals(seconds, other.seconds);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WatchAction(kind: $kind, epochMs: $epochMs, seconds: $seconds)';
+  }
+}
+
+/// O que o relógio mostra. Vai inteiro a cada mudança; o cronômetro da partida
+/// segue sozinho no relógio a partir de [matchTimeMs].
+class WatchState {
+  WatchState({
+    required this.recording,
+    required this.ready,
+    required this.paused,
+    required this.bufferSeconds,
+    required this.bufferedSeconds,
+    required this.bufferOptions,
+    required this.captured,
+    required this.generating,
+    required this.matchTimeMs,
+    required this.multicam,
+    required this.language,
+  });
+
+  /// Câmera aberta na tela de gravação.
+  bool recording;
+
+  /// Um toque agora vira lance (buffer cheio, partida rodando).
+  bool ready;
+
+  bool paused;
+
+  int bufferSeconds;
+
+  int bufferedSeconds;
+
+  List<int> bufferOptions;
+
+  int captured;
+
+  int generating;
+
+  int matchTimeMs;
+
+  /// Multicâmera ativa: o toque do relógio também vai para os outros aparelhos.
+  bool multicam;
+
+  /// Idioma do app (pt_BR, en, es): o relógio segue o app, não o sistema.
+  String language;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      recording,
+      ready,
+      paused,
+      bufferSeconds,
+      bufferedSeconds,
+      bufferOptions,
+      captured,
+      generating,
+      matchTimeMs,
+      multicam,
+      language,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WatchState decode(Object result) {
+    result as List<Object?>;
+    return WatchState(
+      recording: result[0]! as bool,
+      ready: result[1]! as bool,
+      paused: result[2]! as bool,
+      bufferSeconds: result[3]! as int,
+      bufferedSeconds: result[4]! as int,
+      bufferOptions: (result[5]! as List<Object?>).cast<int>(),
+      captured: result[6]! as int,
+      generating: result[7]! as int,
+      matchTimeMs: result[8]! as int,
+      multicam: result[9]! as bool,
+      language: result[10]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WatchState || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(recording, other.recording) && _deepEquals(ready, other.ready) && _deepEquals(paused, other.paused) && _deepEquals(bufferSeconds, other.bufferSeconds) && _deepEquals(bufferedSeconds, other.bufferedSeconds) && _deepEquals(bufferOptions, other.bufferOptions) && _deepEquals(captured, other.captured) && _deepEquals(generating, other.generating) && _deepEquals(matchTimeMs, other.matchTimeMs) && _deepEquals(multicam, other.multicam) && _deepEquals(language, other.language);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WatchState(recording: $recording, ready: $ready, paused: $paused, bufferSeconds: $bufferSeconds, bufferedSeconds: $bufferedSeconds, bufferOptions: $bufferOptions, captured: $captured, generating: $generating, matchTimeMs: $matchTimeMs, multicam: $multicam, language: $language)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -855,32 +1020,41 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is TimelineFit) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    }    else if (value is CameraConfig) {
+    }    else if (value is WatchActionKind) {
       buffer.putUint8(132);
-      writeValue(buffer, value.encode());
-    }    else if (value is CameraSession) {
+      writeValue(buffer, value.index);
+    }    else if (value is CameraConfig) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    }    else if (value is CaptureRequest) {
+    }    else if (value is CameraSession) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    }    else if (value is CapturedClip) {
+    }    else if (value is CaptureRequest) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is ExportRequest) {
+    }    else if (value is CapturedClip) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is TimelineSegment) {
+    }    else if (value is ExportRequest) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    }    else if (value is TimelineRequest) {
+    }    else if (value is TimelineSegment) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is ExportedClip) {
+    }    else if (value is TimelineRequest) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is FrameRequest) {
+    }    else if (value is ExportedClip) {
       buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    }    else if (value is FrameRequest) {
+      buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    }    else if (value is WatchAction) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    }    else if (value is WatchState) {
+      buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -900,23 +1074,30 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : TimelineFit.values[value];
       case 132:
-        return CameraConfig.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : WatchActionKind.values[value];
       case 133:
-        return CameraSession.decode(readValue(buffer)!);
+        return CameraConfig.decode(readValue(buffer)!);
       case 134:
-        return CaptureRequest.decode(readValue(buffer)!);
+        return CameraSession.decode(readValue(buffer)!);
       case 135:
-        return CapturedClip.decode(readValue(buffer)!);
+        return CaptureRequest.decode(readValue(buffer)!);
       case 136:
-        return ExportRequest.decode(readValue(buffer)!);
+        return CapturedClip.decode(readValue(buffer)!);
       case 137:
-        return TimelineSegment.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 138:
-        return TimelineRequest.decode(readValue(buffer)!);
+        return TimelineSegment.decode(readValue(buffer)!);
       case 139:
-        return ExportedClip.decode(readValue(buffer)!);
+        return TimelineRequest.decode(readValue(buffer)!);
       case 140:
+        return ExportedClip.decode(readValue(buffer)!);
+      case 141:
         return FrameRequest.decode(readValue(buffer)!);
+      case 142:
+        return WatchAction.decode(readValue(buffer)!);
+      case 143:
+        return WatchState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1143,6 +1324,43 @@ class HighlightCameraHostApi {
     ;
     return pigeonVar_replyValue! as CaptureOrientation;
   }
+
+  /// Liga a conversa com o app do Apple Watch (só iOS; no Android não faz nada).
+  /// Desligada, o relógio mostra "abra a gravação no iPhone".
+  Future<void> setWatchLinkEnabled(bool enabled) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.setWatchLinkEnabled$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[enabled]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Manda o estado da gravação para o relógio.
+  Future<void> updateWatchState(WatchState state) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.updateWatchState$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[state]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
 }
 
 abstract class HighlightCameraEventsApi {
@@ -1153,6 +1371,12 @@ abstract class HighlightCameraEventsApi {
 
   /// Botão físico apertado (só iOS; ver setHardwareTriggerEnabled).
   void onHardwareTrigger();
+
+  /// Pedido do Apple Watch. Devolve se foi aceito (o relógio vibra de acordo).
+  bool onWatchAction(WatchAction action);
+
+  /// O app do relógio abriu ou fechou (dá para mandar e receber na hora).
+  void onWatchReachability(bool reachable);
 
   static void setUp(HighlightCameraEventsApi? api, {
     BinaryMessenger? binaryMessenger, 
@@ -1192,6 +1416,48 @@ abstract class HighlightCameraEventsApi {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           try {
             api.onHardwareTrigger();
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraEventsApi.onWatchAction$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final WatchAction arg_action = args[0]! as WatchAction;
+          try {
+            final bool output = api.onWatchAction(arg_action);
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.seven_highlight_camera.HighlightCameraEventsApi.onWatchReachability$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final bool arg_reachable = args[0]! as bool;
+          try {
+            api.onWatchReachability(arg_reachable);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

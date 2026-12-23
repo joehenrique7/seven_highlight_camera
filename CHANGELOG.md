@@ -1,3 +1,8 @@
+## 0.5.0
+
+* Apple Watch como controle (iOS, `WatchConnectivity`): `HighlightCameraController.setWatchLinkEnabled`, `updateWatchState(WatchState)` e o callback `watchActionHandler`, que recebe `WatchAction` (lance com o instante do toque no relógio, duração, pausa) e devolve se aceitou; `watchReachable` diz se o app do relógio está aberto. O plugin não traz o app do relógio: ele é um target watchOS do app hospedeiro, que fala o contrato descrito em `WatchLink.swift`.
+* Android: os métodos novos não fazem nada (sem Wear OS por enquanto).
+
 ## 0.4.0
 
 * `HighlightEditor.frameAt`: o quadro exato de um instante do vídeo, em JPEG e já na orientação de exibição (iOS: `AVAssetImageGenerator` com tolerância zero; Android: `MediaMetadataRetriever.OPTION_CLOSEST`). Base da transição de giro do app, que congela a imagem no ponto da troca.

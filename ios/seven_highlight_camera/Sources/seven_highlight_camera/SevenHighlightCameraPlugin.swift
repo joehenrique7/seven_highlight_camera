@@ -5,6 +5,7 @@ import UIKit
 public class SevenHighlightCameraPlugin: NSObject, FlutterPlugin, HighlightCameraHostApi {
   private let recorder: HighlightRecorder
   private let trigger: HardwareTrigger
+  private let watch: WatchLink
 
   init(registrar: FlutterPluginRegistrar) {
     let events = HighlightCameraEventsApi(binaryMessenger: registrar.messenger())
@@ -14,6 +15,19 @@ public class SevenHighlightCameraPlugin: NSObject, FlutterPlugin, HighlightCamer
     trigger = HardwareTrigger {
       Task { @MainActor in try? await events.onHardwareTrigger() }
     }
+    watch = WatchLink(
+      onAction: { action, reply in
+        Task { @MainActor in
+          let accepted = (try? await events.onWatchAction(action: action)) ?? false
+          reply(accepted)
+        }
+      },
+      onReachability: { reachable in
+        Task { @MainActor in try? await events.onWatchReachability(reachable: reachable) }
+      }
+    )
+    super.init()
+    watch.activate()
   }
 
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -64,6 +78,14 @@ public class SevenHighlightCameraPlugin: NSObject, FlutterPlugin, HighlightCamer
   func setHardwareTriggerEnabled(enabled: Bool) throws {
     let trigger = trigger
     Task { @MainActor in trigger.setEnabled(enabled) }
+  }
+
+  func setWatchLinkEnabled(enabled: Bool) throws {
+    watch.setEnabled(enabled)
+  }
+
+  func updateWatchState(state: WatchState) throws {
+    watch.update(state)
   }
 
   /// Interface `.landscapeRight` = botão/home à direita = aparelho girado no

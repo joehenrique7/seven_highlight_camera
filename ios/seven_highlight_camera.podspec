@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'seven_highlight_camera'
-  s.version          = '0.1.0'
+  s.version          = '0.5.0'
   s.summary          = 'Buffer circular de video para highlights do Atleta do Volei.'
   s.description      = <<-DESC
 Buffer circular de video para highlights do Atleta do Volei.
@@ -16,7 +16,7 @@ Buffer circular de video para highlights do Atleta do Volei.
   s.source_files = 'seven_highlight_camera/Sources/seven_highlight_camera/**/*'
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
-  s.frameworks = 'AVFoundation', 'AVKit', 'VideoToolbox', 'CoreMedia', 'Photos'
+  s.frameworks = 'AVFoundation', 'AVKit', 'VideoToolbox', 'CoreMedia', 'Photos', 'WatchConnectivity'
 
   # Flutter.framework does not contain a i386 slice.
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }

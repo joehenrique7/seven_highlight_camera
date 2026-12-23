@@ -89,6 +89,11 @@ class SevenHighlightCameraPlugin : FlutterPlugin, ActivityAware, HighlightCamera
     // No Android o Dart escuta as teclas de volume pelo HardwareKeyboard.
     override fun setHardwareTriggerEnabled(enabled: Boolean) = Unit
 
+    /** Apple Watch é só iOS; Wear OS ainda não tem app. */
+    override fun setWatchLinkEnabled(enabled: Boolean) = Unit
+
+    override fun updateWatchState(state: WatchState) = Unit
+
     /** ROTATION_90 = aparelho girado no sentido anti-horário; ROTATION_270, no horário. */
     override fun currentOrientation(): CaptureOrientation {
         val activity = activity ?: return CaptureOrientation.PORTRAIT

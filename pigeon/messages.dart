@@ -270,6 +270,56 @@ class FrameRequest {
   int maxSide;
 }
 
+/// O que o Apple Watch pediu. Valor novo entra no fim: o índice vai pela ponte.
+enum WatchActionKind { capture, setBufferSeconds, togglePause }
+
+/// Pedido vindo do relógio. [epochMs] é o instante do toque no relógio do
+/// Watch (capture); [seconds], a duração escolhida (setBufferSeconds).
+class WatchAction {
+  WatchAction({required this.kind, this.epochMs, this.seconds});
+
+  WatchActionKind kind;
+  int? epochMs;
+  int? seconds;
+}
+
+/// O que o relógio mostra. Vai inteiro a cada mudança; o cronômetro da partida
+/// segue sozinho no relógio a partir de [matchTimeMs].
+class WatchState {
+  WatchState({
+    required this.recording,
+    required this.ready,
+    required this.paused,
+    required this.bufferSeconds,
+    required this.bufferedSeconds,
+    required this.bufferOptions,
+    required this.captured,
+    required this.generating,
+    required this.matchTimeMs,
+    required this.multicam,
+    required this.language,
+  });
+
+  /// Câmera aberta na tela de gravação.
+  bool recording;
+
+  /// Um toque agora vira lance (buffer cheio, partida rodando).
+  bool ready;
+  bool paused;
+  int bufferSeconds;
+  int bufferedSeconds;
+  List<int> bufferOptions;
+  int captured;
+  int generating;
+  int matchTimeMs;
+
+  /// Multicâmera ativa: o toque do relógio também vai para os outros aparelhos.
+  bool multicam;
+
+  /// Idioma do app (pt_BR, en, es): o relógio segue o app, não o sistema.
+  String language;
+}
+
 @HostApi()
 abstract class HighlightCameraHostApi {
   @async
@@ -310,6 +360,13 @@ abstract class HighlightCameraHostApi {
   /// Para que lado a tela está agora. O Flutter só diz se ela está deitada,
   /// não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
   CaptureOrientation currentOrientation();
+
+  /// Liga a conversa com o app do Apple Watch (só iOS; no Android não faz nada).
+  /// Desligada, o relógio mostra "abra a gravação no iPhone".
+  void setWatchLinkEnabled(bool enabled);
+
+  /// Manda o estado da gravação para o relógio.
+  void updateWatchState(WatchState state);
 }
 
 @FlutterApi()
@@ -319,4 +376,10 @@ abstract class HighlightCameraEventsApi {
 
   /// Botão físico apertado (só iOS; ver setHardwareTriggerEnabled).
   void onHardwareTrigger();
+
+  /// Pedido do Apple Watch. Devolve se foi aceito (o relógio vibra de acordo).
+  bool onWatchAction(WatchAction action);
+
+  /// O app do relógio abriu ou fechou (dá para mandar e receber na hora).
+  void onWatchReachability(bool reachable);
 }

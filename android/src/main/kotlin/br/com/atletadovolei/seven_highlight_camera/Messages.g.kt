@@ -251,6 +251,21 @@ enum class TimelineFit(val raw: Int) {
   }
 }
 
+/** O que o Apple Watch pediu. Valor novo entra no fim: o índice vai pela ponte. */
+enum class WatchActionKind(val raw: Int) {
+  CAPTURE(0),
+  SET_BUFFER_SECONDS(1),
+  TOGGLE_PAUSE(2);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): WatchActionKind? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /**
  * O que se pede ao abrir a câmera. O nativo escolhe o formato suportado mais
  * próximo e devolve o que de fato ficou em [CameraSession].
@@ -872,6 +887,142 @@ data class FrameRequest (
     return "FrameRequest(inputPath=$inputPath, timeMs=$timeMs, outputPath=$outputPath, maxSide=$maxSide)"
   }
 }
+
+/**
+ * Pedido vindo do relógio. [epochMs] é o instante do toque no relógio do
+ * Watch (capture); [seconds], a duração escolhida (setBufferSeconds).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class WatchAction (
+  val kind: WatchActionKind,
+  val epochMs: Long? = null,
+  val seconds: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WatchAction {
+      val kind = pigeonVar_list[0] as WatchActionKind
+      val epochMs = pigeonVar_list[1] as Long?
+      val seconds = pigeonVar_list[2] as Long?
+      return WatchAction(kind, epochMs, seconds)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      kind,
+      epochMs,
+      seconds,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WatchAction
+    return MessagesPigeonUtils.deepEquals(this.kind, other.kind) && MessagesPigeonUtils.deepEquals(this.epochMs, other.epochMs) && MessagesPigeonUtils.deepEquals(this.seconds, other.seconds)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.kind)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.epochMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.seconds)
+    return result
+  }
+  override fun toString(): String {
+    return "WatchAction(kind=$kind, epochMs=$epochMs, seconds=$seconds)"
+  }
+}
+
+/**
+ * O que o relógio mostra. Vai inteiro a cada mudança; o cronômetro da partida
+ * segue sozinho no relógio a partir de [matchTimeMs].
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class WatchState (
+  /** Câmera aberta na tela de gravação. */
+  val recording: Boolean,
+  /** Um toque agora vira lance (buffer cheio, partida rodando). */
+  val ready: Boolean,
+  val paused: Boolean,
+  val bufferSeconds: Long,
+  val bufferedSeconds: Long,
+  val bufferOptions: List<Long>,
+  val captured: Long,
+  val generating: Long,
+  val matchTimeMs: Long,
+  /** Multicâmera ativa: o toque do relógio também vai para os outros aparelhos. */
+  val multicam: Boolean,
+  /** Idioma do app (pt_BR, en, es): o relógio segue o app, não o sistema. */
+  val language: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WatchState {
+      val recording = pigeonVar_list[0] as Boolean
+      val ready = pigeonVar_list[1] as Boolean
+      val paused = pigeonVar_list[2] as Boolean
+      val bufferSeconds = pigeonVar_list[3] as Long
+      val bufferedSeconds = pigeonVar_list[4] as Long
+      val bufferOptions = pigeonVar_list[5] as List<Long>
+      val captured = pigeonVar_list[6] as Long
+      val generating = pigeonVar_list[7] as Long
+      val matchTimeMs = pigeonVar_list[8] as Long
+      val multicam = pigeonVar_list[9] as Boolean
+      val language = pigeonVar_list[10] as String
+      return WatchState(recording, ready, paused, bufferSeconds, bufferedSeconds, bufferOptions, captured, generating, matchTimeMs, multicam, language)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      recording,
+      ready,
+      paused,
+      bufferSeconds,
+      bufferedSeconds,
+      bufferOptions,
+      captured,
+      generating,
+      matchTimeMs,
+      multicam,
+      language,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WatchState
+    return MessagesPigeonUtils.deepEquals(this.recording, other.recording) && MessagesPigeonUtils.deepEquals(this.ready, other.ready) && MessagesPigeonUtils.deepEquals(this.paused, other.paused) && MessagesPigeonUtils.deepEquals(this.bufferSeconds, other.bufferSeconds) && MessagesPigeonUtils.deepEquals(this.bufferedSeconds, other.bufferedSeconds) && MessagesPigeonUtils.deepEquals(this.bufferOptions, other.bufferOptions) && MessagesPigeonUtils.deepEquals(this.captured, other.captured) && MessagesPigeonUtils.deepEquals(this.generating, other.generating) && MessagesPigeonUtils.deepEquals(this.matchTimeMs, other.matchTimeMs) && MessagesPigeonUtils.deepEquals(this.multicam, other.multicam) && MessagesPigeonUtils.deepEquals(this.language, other.language)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.recording)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.ready)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.paused)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.bufferSeconds)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.bufferedSeconds)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.bufferOptions)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.captured)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.generating)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.matchTimeMs)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.multicam)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.language)
+    return result
+  }
+  override fun toString(): String {
+    return "WatchState(recording=$recording, ready=$ready, paused=$paused, bufferSeconds=$bufferSeconds, bufferedSeconds=$bufferedSeconds, bufferOptions=$bufferOptions, captured=$captured, generating=$generating, matchTimeMs=$matchTimeMs, multicam=$multicam, language=$language)"
+  }
+}
 private open class MessagesPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -891,48 +1042,63 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         }
       }
       132.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          CameraConfig.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          WatchActionKind.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CameraSession.fromList(it)
+          CameraConfig.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CaptureRequest.fromList(it)
+          CameraSession.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CapturedClip.fromList(it)
+          CaptureRequest.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportRequest.fromList(it)
+          CapturedClip.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TimelineSegment.fromList(it)
+          ExportRequest.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          TimelineRequest.fromList(it)
+          TimelineSegment.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportedClip.fromList(it)
+          TimelineRequest.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          ExportedClip.fromList(it)
+        }
+      }
+      141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           FrameRequest.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          WatchAction.fromList(it)
+        }
+      }
+      143.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          WatchState.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -952,40 +1118,52 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is CameraConfig -> {
+      is WatchActionKind -> {
         stream.write(132)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is CameraSession -> {
+      is CameraConfig -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is CaptureRequest -> {
+      is CameraSession -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is CapturedClip -> {
+      is CaptureRequest -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ExportRequest -> {
+      is CapturedClip -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is TimelineSegment -> {
+      is ExportRequest -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is TimelineRequest -> {
+      is TimelineSegment -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is ExportedClip -> {
+      is TimelineRequest -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is FrameRequest -> {
+      is ExportedClip -> {
         stream.write(140)
+        writeValue(stream, value.toList())
+      }
+      is FrameRequest -> {
+        stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is WatchAction -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is WatchState -> {
+        stream.write(143)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1023,6 +1201,13 @@ interface HighlightCameraHostApi {
    * não para qual lado — e o lado decide se o vídeo sai de cabeça para baixo.
    */
   fun currentOrientation(): CaptureOrientation
+  /**
+   * Liga a conversa com o app do Apple Watch (só iOS; no Android não faz nada).
+   * Desligada, o relógio mostra "abra a gravação no iPhone".
+   */
+  fun setWatchLinkEnabled(enabled: Boolean)
+  /** Manda o estado da gravação para o relógio. */
+  fun updateWatchState(state: WatchState)
 
   companion object {
     /** The codec used by HighlightCameraHostApi. */
@@ -1233,6 +1418,42 @@ interface HighlightCameraHostApi {
           channel.setMessageHandler(null)
         }
       }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.setWatchLinkEnabled$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val enabledArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              api.setWatchLinkEnabled(enabledArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraHostApi.updateWatchState$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val stateArg = args[0] as WatchState
+            val wrapped: List<Any?> = try {
+              api.updateWatchState(stateArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
     }
   }
 }
@@ -1272,6 +1493,49 @@ class HighlightCameraEventsApi(private val binaryMessenger: BinaryMessenger, pri
       val channelName = "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraEventsApi.onHardwareTrigger$separatedMessageChannelSuffix"
       val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
       channel.send(null) {
+        if (it is List<*>) {
+          if (it.size > 1) {
+            continuation.resumeWithException(FlutterError(it[0] as String, it[1] as String, it[2] as String?))
+          } else {
+            continuation.resume(Unit)
+          }
+        } else {
+          continuation.resumeWithException(MessagesPigeonUtils.createConnectionError(channelName))
+        } 
+      }
+    }
+  }
+  /** Pedido do Apple Watch. Devolve se foi aceito (o relógio vibra de acordo). */
+  suspend fun onWatchAction(actionArg: WatchAction): Boolean
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    return suspendCancellableCoroutine { continuation ->
+      val channelName = "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraEventsApi.onWatchAction$separatedMessageChannelSuffix"
+      val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+      channel.send(listOf(actionArg)) {
+        if (it is List<*>) {
+          if (it.size > 1) {
+            continuation.resumeWithException(FlutterError(it[0] as String, it[1] as String, it[2] as String?))
+          } else if (it[0] == null) {
+            continuation.resumeWithException(FlutterError("null-error", "Flutter api returned null value for non-null return value.", ""))
+          } else {
+            val output = it[0] as Boolean
+            continuation.resume(output)
+          }
+        } else {
+          continuation.resumeWithException(MessagesPigeonUtils.createConnectionError(channelName))
+        } 
+      }
+    }
+  }
+  /** O app do relógio abriu ou fechou (dá para mandar e receber na hora). */
+  suspend fun onWatchReachability(reachableArg: Boolean)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    return suspendCancellableCoroutine { continuation ->
+      val channelName = "dev.flutter.pigeon.seven_highlight_camera.HighlightCameraEventsApi.onWatchReachability$separatedMessageChannelSuffix"
+      val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+      channel.send(listOf(reachableArg)) {
         if (it is List<*>) {
           if (it.size > 1) {
             continuation.resumeWithException(FlutterError(it[0] as String, it[1] as String, it[2] as String?))

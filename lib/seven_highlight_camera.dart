@@ -12,4 +12,7 @@ export 'src/messages.g.dart' show
         CapturedClip,
         ExportedClip,
         TimelineFit,
-        TimelineSegment;
+        TimelineSegment,
+        WatchAction,
+        WatchActionKind,
+        WatchState;

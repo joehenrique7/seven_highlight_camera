@@ -10,6 +10,7 @@ A câmera grava sem parar e guarda na memória só os últimos segundos de víde
 - `HighlightEditor.exportTimeline()`: montagem — trechos de um ou mais arquivos em sequência, cada um com velocidade e selo próprios, encaixados ou recortados no quadro final, com marca d'água (PNGs do tamanho do quadro, que podem revezar no tempo). O desenho da montagem fica no Dart.
 - `HighlightEditor.saveToGallery()`: salva na galeria.
 - Gatilho físico: teclas de volume e controles Bluetooth de selfie (Android; iOS 17.2+).
+- Apple Watch como controle (iOS): `setWatchLinkEnabled`, `updateWatchState` e `watchActionHandler`. O app do relógio fica no app hospedeiro; o contrato das mensagens está em `ios/.../WatchLink.swift`.
 
 Nativo: Camera2 + MediaCodec + Media3 Transformer **1.8.0** no Android; AVFoundation + VideoToolbox no iOS (15+). A ponte com o Dart usa Pigeon (`pigeon/messages.dart`).
 
